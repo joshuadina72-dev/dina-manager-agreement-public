@@ -161,7 +161,7 @@ async function handler(req, res) {
     res.writeHead(200, {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
-      "content-security-policy": "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      "content-security-policy": "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' https://videos.pexels.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
     });
@@ -170,13 +170,13 @@ async function handler(req, res) {
   }
   if (req.method === "GET" && url.pathname === "/styles.css") {
     const css = await readFile(path.join(here, "public", "styles.css"));
-    res.writeHead(200, { "content-type": "text/css; charset=utf-8", "x-content-type-options": "nosniff" });
+    res.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
     res.end(css);
     return;
   }
   if (req.method === "GET" && url.pathname === "/app.js") {
     const js = await readFile(path.join(here, "public", "app.js"));
-    res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "x-content-type-options": "nosniff" });
+    res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
     res.end(js);
     return;
   }

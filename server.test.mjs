@@ -49,7 +49,16 @@ test("serves the password-gated agreement landing page", async () => {
   const response = await fetch(baseUrl);
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+  assert.match(response.headers.get("content-security-policy"), /media-src 'self' https:\/\/videos\.pexels\.com/);
   assert.match(await response.text(), /Manager Appointment Agreement/);
+
+  const stylesheet = await fetch(`${baseUrl}/styles.css`);
+  assert.equal(stylesheet.headers.get("cache-control"), "no-store");
+  assert.match(await stylesheet.text(), /background:#fffefa!important;color-scheme:light;forced-color-adjust:none/);
+
+  const script = await fetch(`${baseUrl}/app.js`);
+  assert.equal(script.headers.get("cache-control"), "no-store");
+  assert.match(await script.text(), /videos\.pexels\.com\/video-files/);
 });
 
 test("rejects incorrect passwords and issues a protected role cookie", async () => {

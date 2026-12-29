@@ -14,12 +14,28 @@ const ambientScenes = [
   { light: ["#f5f3ef", "#e8dfd3", "#d9e6e9"], dark: ["#24201c", "#514638", "#28454e"], first: "8% 50%", second: "78% 16%" },
   { light: ["#f1f5f2", "#d8e8e1", "#e9e3cf"], dark: ["#14211f", "#2b4c48", "#504833"], first: "68% 78%", second: "20% 16%" },
 ];
+const ambientVideos = [
+  "https://videos.pexels.com/video-files/3209828/3209828-hd_1920_1080_30fps.mp4",
+  "https://videos.pexels.com/video-files/3209211/3209211-hd_1920_1080_25fps.mp4",
+  "https://videos.pexels.com/video-files/2270325/2270325-hd_1920_1080_30fps.mp4",
+  "https://videos.pexels.com/video-files/3252118/3252118-hd_1920_1080_30fps.mp4",
+  "https://videos.pexels.com/video-files/2098988/2098988-hd_1920_1080_30fps.mp4",
+  "https://videos.pexels.com/video-files/3129957/3129957-hd_1920_1080_25fps.mp4",
+];
+const videoLayers = document.querySelectorAll(".ambient-video");
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const today = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "long", year: "numeric" }).format(new Date());
 let currentRole = null;
 let agreement = null;
 let maintenanceMode = false;
 let activeAmbientScene = -1;
 let activeAmbientLayer = -1;
+let activeVideo = -1;
+let activeVideoLayer = -1;
+let changingVideo = false;
+let videoTimer;
+let ambientVideoFailed = false;
+let ambientVideoFailureNotified = false;
 let toastTimer;
 
 $("#agreement-date").textContent = today;
@@ -51,18 +67,73 @@ function changeAmbientScene() {
   const choices = ambientScenes.map((_, index) => index).filter((index) => index !== activeAmbientScene);
   const nextScene = choices[Math.floor(Math.random() * choices.length)];
   const nextLayer = activeAmbientLayer < 0 ? 0 : 1 - activeAmbientLayer;
+  const previousLayer = activeAmbientLayer;
   const next = ambientLayers[nextLayer];
   next.style.background = ambientGradient(nextScene);
   requestAnimationFrame(() => {
     next.style.opacity = "1";
-    if (activeAmbientLayer >= 0) ambientLayers[activeAmbientLayer].style.opacity = "0";
+    if (previousLayer >= 0) ambientLayers[previousLayer].style.opacity = "0";
   });
   activeAmbientScene = nextScene;
   activeAmbientLayer = nextLayer;
 }
 
+async function changeAmbientVideo() {
+  if (ambientVideoFailed || changingVideo) return;
+  changingVideo = true;
+  const choices = ambientVideos.map((_, index) => index).filter((index) => index !== activeVideo);
+  const nextVideo = choices[Math.floor(Math.random() * choices.length)];
+  const nextLayer = activeVideoLayer < 0 ? 0 : 1 - activeVideoLayer;
+  const incoming = videoLayers[nextLayer];
+  incoming.onended = null;
+  incoming.src = ambientVideos[nextVideo];
+  incoming.load();
+  try {
+    await incoming.play();
+  } catch {
+    changingVideo = false;
+    ambientVideoFailed = true;
+    clearTimeout(videoTimer);
+    videoLayers.forEach((video) => {
+      video.pause();
+      video.classList.remove("is-visible");
+      video.removeAttribute("src");
+      video.load();
+    });
+    activeVideo = -1;
+    activeVideoLayer = -1;
+    if (!ambientVideoFailureNotified) {
+      message("Background videos could not play in this browser; using the animated background instead.");
+      ambientVideoFailureNotified = true;
+    }
+    return;
+  }
+  incoming.classList.add("is-visible");
+  const outgoingLayer = activeVideoLayer;
+  activeVideo = nextVideo;
+  activeVideoLayer = nextLayer;
+  changingVideo = false;
+  incoming.onended = () => {
+    clearTimeout(videoTimer);
+    changeAmbientVideo();
+  };
+  if (outgoingLayer >= 0) {
+    const outgoing = videoLayers[outgoingLayer];
+    outgoing.classList.remove("is-visible");
+    setTimeout(() => {
+      outgoing.onended = null;
+      outgoing.pause();
+      outgoing.removeAttribute("src");
+      outgoing.load();
+    }, 5600);
+  }
+  clearTimeout(videoTimer);
+  videoTimer = setTimeout(changeAmbientVideo, 20000);
+}
+
 function setLightMode(enabled, persist = true) {
   document.documentElement.dataset.theme = enabled ? "light" : "dark";
+  document.documentElement.style.colorScheme = enabled ? "light" : "dark";
   refreshAmbientTheme();
   document.querySelectorAll("[data-theme-toggle]").forEach((button) => {
     button.textContent = `Light: ${enabled ? "on" : "off"}`;
@@ -92,8 +163,9 @@ document.querySelectorAll("[data-theme-toggle]").forEach((button) => {
   });
 });
 changeAmbientScene();
-if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+if (!reducedMotion) {
   window.ambientSceneTimer = setInterval(changeAmbientScene, 18000);
+  changeAmbientVideo();
 }
 
 function updateMaintenanceControls() {
