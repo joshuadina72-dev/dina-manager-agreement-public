@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -8,6 +8,7 @@ import pg from "pg";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
 const cookieName = "dina_session";
+const visitorCookieName = "dina_visitor";
 const sessionTtlSeconds = 8 * 60 * 60;
 const { Pool } = pg;
 
@@ -28,7 +29,7 @@ function createSession(role) {
   return `${payload}.${sign(payload)}`;
 }
 
-function readSession(req) {
+function readCookie(req, name) {
   const cookies = Object.fromEntries(
     (req.headers.cookie || "")
       .split(";")
@@ -36,7 +37,11 @@ function readSession(req) {
       .filter(([key, value]) => key && value)
       .map(([key, ...value]) => [key, value.join("=")]),
   );
-  const [payload, signature] = (cookies[cookieName] || "").split(".");
+  return cookies[name] || "";
+}
+
+function readSession(req) {
+  const [payload, signature] = readCookie(req, cookieName).split(".");
   if (!payload || !signature || !safeEqual(signature, sign(payload))) return null;
   try {
     const session = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
@@ -89,6 +94,49 @@ function validateSignature(value) {
     /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(value);
 }
 
+function hashPassword(password, salt) {
+  return scryptSync(password, salt, 64).toString("hex");
+}
+
+async function verifyManagerPassword(password) {
+  if (db) {
+    const { rows } = await db.query(`
+      SELECT manager_password_salt, manager_password_hash
+      FROM app_settings WHERE id = 1
+    `);
+    const credential = rows[0];
+    if (credential?.manager_password_salt && credential?.manager_password_hash) {
+      const valid = typeof password === "string" && password.length <= 128 &&
+        safeEqual(hashPassword(password, credential.manager_password_salt), credential.manager_password_hash);
+      return { configured: true, valid };
+    }
+  }
+  const expected = process.env.MANAGER_PASSWORD;
+  return {
+    configured: Boolean(expected),
+    valid: Boolean(expected) && typeof password === "string" &&
+      password.length <= 128 && safeEqual(password, expected),
+  };
+}
+
+function describeVisitor(userAgent = "") {
+  const browser = /SamsungBrowser\//i.test(userAgent) ? "Samsung Internet"
+    : /Edg\//i.test(userAgent) ? "Microsoft Edge"
+      : /Firefox\//i.test(userAgent) ? "Firefox"
+        : /Chrome\//i.test(userAgent) ? "Chrome"
+          : /Safari\//i.test(userAgent) ? "Safari"
+            : "Other browser";
+  const device = /iPhone/i.test(userAgent) ? "iPhone"
+    : /iPad/i.test(userAgent) ? "iPad"
+      : /Android/i.test(userAgent)
+        ? (/Mobile/i.test(userAgent) ? (/\bSM-/i.test(userAgent) ? "Samsung Android phone" : "Android phone") : "Android tablet")
+        : /Windows/i.test(userAgent) ? "Windows computer"
+          : /Macintosh|Mac OS/i.test(userAgent) ? "Mac computer"
+            : /Linux/i.test(userAgent) ? "Linux computer"
+              : "Unknown device";
+  return { browser, device };
+}
+
 const db = process.env.DATABASE_URL ? new Pool({ connectionString: process.env.DATABASE_URL }) : null;
 
 async function getAgreement() {
@@ -127,6 +175,28 @@ async function initializeDatabase() {
   await db.query(`
     ALTER TABLE manager_agreements
     ADD COLUMN IF NOT EXISTS maintenance_mode BOOLEAN NOT NULL DEFAULT false
+  `);
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS app_settings (
+      id SMALLINT PRIMARY KEY CHECK (id = 1),
+      manager_password_salt TEXT,
+      manager_password_hash TEXT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await db.query(`
+    INSERT INTO app_settings (id) VALUES (1)
+    ON CONFLICT (id) DO NOTHING
+  `);
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS site_visitors (
+      visitor_id TEXT PRIMARY KEY,
+      browser_name TEXT NOT NULL,
+      device_type TEXT NOT NULL,
+      first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      visit_count INTEGER NOT NULL DEFAULT 1
+    )
   `);
   await db.query(`
     INSERT INTO manager_agreements (id, manager_name, manager_email, manager_phone, manager_address)
@@ -185,20 +255,33 @@ async function handler(req, res) {
 
   if (req.method === "POST" && url.pathname === "/api/login") {
     const body = await readJson(req);
-    const expected = body.role === "manager"
-      ? process.env.MANAGER_PASSWORD
-      : body.role === "admin" ? process.env.ADMIN_PASSWORD : null;
     if (body.role !== "manager" && body.role !== "admin") {
       sendJson(res, 400, { error: "Choose Manager or CEO / Admin access." });
       return;
     }
-    if (!expected) {
+    let passwordCheck;
+    try {
+      if (body.role === "manager") {
+        passwordCheck = await verifyManagerPassword(body.password);
+      } else {
+        const expected = process.env.ADMIN_PASSWORD;
+        passwordCheck = {
+          configured: Boolean(expected),
+          valid: Boolean(expected) && typeof body.password === "string" &&
+            body.password.length <= 128 && safeEqual(body.password, expected),
+        };
+      }
+    } catch {
+      sendJson(res, 503, { error: "Could not check password settings. Please try again shortly." });
+      return;
+    }
+    if (!passwordCheck.configured) {
       sendJson(res, 503, {
         error: `The ${body.role === "admin" ? "admin" : "manager"} password is not set on this Render service.`,
       });
       return;
     }
-    if (typeof body.password !== "string" || !safeEqual(body.password, expected)) {
+    if (!passwordCheck.valid) {
       sendJson(res, 401, { error: "Wrong password." });
       return;
     }
@@ -220,6 +303,70 @@ async function handler(req, res) {
   if (req.method === "GET" && url.pathname === "/api/session") {
     const session = readSession(req);
     sendJson(res, 200, { role: session?.role || null });
+    return;
+  }
+  if (req.method === "POST" && url.pathname === "/api/visitor") {
+    const body = await readJson(req);
+    if (body.consent !== true) {
+      sendJson(res, 400, { error: "Visitor statistics require consent." });
+      return;
+    }
+    if (!db) {
+      sendJson(res, 503, { error: "Visitor statistics are temporarily unavailable." });
+      return;
+    }
+    const visitorId = readCookie(req, visitorCookieName) || randomBytes(24).toString("base64url");
+    const { browser, device } = describeVisitor(req.headers["user-agent"]);
+    try {
+      await db.query(`
+        INSERT INTO site_visitors (visitor_id, browser_name, device_type)
+        VALUES ($1, $2, $3)
+        ON CONFLICT (visitor_id) DO UPDATE
+        SET browser_name = EXCLUDED.browser_name,
+            device_type = EXCLUDED.device_type,
+            last_seen_at = NOW(),
+            visit_count = site_visitors.visit_count + 1
+      `, [visitorId, browser, device]);
+      sendJson(res, 200, { ok: true }, {
+        "set-cookie": `${visitorCookieName}=${visitorId}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${process.env.NODE_ENV === "production" ? "; Secure" : ""}`,
+      });
+    } catch {
+      sendJson(res, 503, { error: "Could not record this visit." });
+    }
+    return;
+  }
+  if (req.method === "GET" && url.pathname === "/api/admin/visitors") {
+    if (!requireRole(req, res, "admin")) return;
+    if (!db) {
+      sendJson(res, 503, { error: "Visitor statistics are temporarily unavailable." });
+      return;
+    }
+    try {
+      const [summary, byDevice, recent] = await Promise.all([
+        db.query(`
+          SELECT COUNT(*)::int AS unique_visitors,
+            COUNT(*) FILTER (WHERE first_seen_at >= NOW() - INTERVAL '24 hours')::int AS new_visitors_24h,
+            COALESCE(SUM(visit_count), 0)::int AS total_visits
+          FROM site_visitors
+        `),
+        db.query(`
+          SELECT browser_name, device_type, COUNT(*)::int AS unique_visitors,
+            COALESCE(SUM(visit_count), 0)::int AS total_visits
+          FROM site_visitors
+          GROUP BY browser_name, device_type
+          ORDER BY unique_visitors DESC, browser_name, device_type
+        `),
+        db.query(`
+          SELECT browser_name, device_type, first_seen_at, last_seen_at, visit_count
+          FROM site_visitors
+          ORDER BY last_seen_at DESC
+          LIMIT 25
+        `),
+      ]);
+      sendJson(res, 200, { ...summary.rows[0], by_device: byDevice.rows, recent: recent.rows });
+    } catch {
+      sendJson(res, 503, { error: "Could not load visitor statistics." });
+    }
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/status") {
@@ -349,6 +496,36 @@ async function handler(req, res) {
       sendJson(res, 200, { maintenance_mode: result.rows[0].maintenance_mode });
     } catch (error) {
       sendJson(res, error.status || 500, { error: error.status ? error.message : "Could not update maintenance mode." });
+    }
+    return;
+  }
+  if (req.method === "POST" && url.pathname === "/api/admin/manager-password") {
+    if (!requireRole(req, res, "admin")) return;
+    try {
+      const body = await readJson(req);
+      if (typeof body.password !== "string" || body.password.length < 12 || body.password.length > 128) {
+        sendJson(res, 400, { error: "Use a manager password between 12 and 128 characters." });
+        return;
+      }
+      if (body.confirmation !== body.password) {
+        sendJson(res, 400, { error: "The password entries do not match." });
+        return;
+      }
+      if (!db) throw Object.assign(new Error("DATABASE_URL is not configured"), { status: 503 });
+      const salt = randomBytes(16).toString("hex");
+      const passwordHash = hashPassword(body.password, salt);
+      const result = await db.query(`
+        UPDATE app_settings
+        SET manager_password_salt = $1, manager_password_hash = $2, updated_at = NOW()
+        WHERE id = 1
+      `, [salt, passwordHash]);
+      if (!result.rowCount) {
+        sendJson(res, 503, { error: "Password settings are not initialized." });
+        return;
+      }
+      sendJson(res, 200, { ok: true });
+    } catch (error) {
+      sendJson(res, error.status || 500, { error: error.status ? error.message : "Could not update the manager password." });
     }
     return;
   }

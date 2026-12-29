@@ -6,6 +6,8 @@ The agreement date is set when the app first creates its database record. It inc
 
 The interface includes a persistent light/dark theme switch, white signature pads that stay bright in dark or forced-color browser modes, and six muted HD Pexels videos of offices, meetings and technology. The clips crossfade in a random order without repeating the same clip twice in a row. An animated gradient remains as a fallback if video autoplay or streaming is unavailable. Reduced-motion preferences disable background movement.
 
+Visitors are asked before anonymous visit statistics are recorded. If they agree, the app stores a random first-party visitor identifier, visit counts and broad browser/device categories; it does not store IP addresses or raw user-agent strings. The CEO/Admin dashboard shows totals and recent activity. The CEO/Admin can also set a new manager password (at least 12 characters); that salted, scrypt-hashed password takes effect for subsequent manager sign-ins and overrides `MANAGER_PASSWORD`.
+
 ## Run locally
 
 1. Create a PostgreSQL database.

@@ -28,6 +28,7 @@ const today = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "long", 
 let currentRole = null;
 let agreement = null;
 let maintenanceMode = false;
+let activeAdminTab = "agreement";
 let activeAmbientScene = -1;
 let activeAmbientLayer = -1;
 let activeVideo = -1;
@@ -134,6 +135,7 @@ async function changeAmbientVideo() {
 function setLightMode(enabled, persist = true) {
   document.documentElement.dataset.theme = enabled ? "light" : "dark";
   document.documentElement.style.colorScheme = enabled ? "light" : "dark";
+  $('meta[name="color-scheme"]').content = enabled ? "light" : "dark";
   refreshAmbientTheme();
   document.querySelectorAll("[data-theme-toggle]").forEach((button) => {
     button.textContent = `Light: ${enabled ? "on" : "off"}`;
@@ -217,6 +219,87 @@ async function api(path, options = {}) {
   return data;
 }
 
+async function loadVisitorAnalytics() {
+  const errorNotice = $("#visitor-error");
+  errorNotice.textContent = "";
+  try {
+    const stats = await api("/api/admin/visitors");
+    $("#visitor-unique-count").textContent = Number(stats.unique_visitors).toLocaleString();
+    $("#visitor-new-count").textContent = Number(stats.new_visitors_24h).toLocaleString();
+    $("#visitor-total-count").textContent = Number(stats.total_visits).toLocaleString();
+
+    const breakdown = $("#visitor-breakdown");
+    breakdown.replaceChildren();
+    if (stats.by_device.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "small muted";
+      empty.textContent = "No consented visitor data yet.";
+      breakdown.append(empty);
+    } else {
+      stats.by_device.forEach((item) => {
+        const row = document.createElement("div");
+        row.className = "visitor-row";
+        const label = document.createElement("span");
+        label.textContent = `${item.device_type} · ${item.browser_name}`;
+        const count = document.createElement("b");
+        count.textContent = `${item.unique_visitors} unique`;
+        row.append(label, count);
+        breakdown.append(row);
+      });
+    }
+
+    const recent = $("#visitor-recent");
+    recent.replaceChildren();
+    if (stats.recent.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "small muted";
+      empty.textContent = "No recent visitors.";
+      recent.append(empty);
+    } else {
+      stats.recent.forEach((item) => {
+        const row = document.createElement("div");
+        row.className = "visitor-row visitor-row-recent";
+        const label = document.createElement("span");
+        label.textContent = `${item.device_type} · ${item.browser_name}`;
+        const detail = document.createElement("small");
+        detail.textContent = `Last seen ${formatDate(item.last_seen_at)} · ${item.visit_count} visit${item.visit_count === 1 ? "" : "s"}`;
+        row.append(label, detail);
+        recent.append(row);
+      });
+    }
+  } catch (error) {
+    errorNotice.textContent = error.message;
+  }
+}
+
+$("#manager-password-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const password = $("#manager-new-password").value;
+  const confirmation = $("#manager-password-confirm").value;
+  if (password !== confirmation) {
+    message("The password entries do not match.", true);
+    return;
+  }
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    await api("/api/admin/manager-password", {
+      method: "POST",
+      body: JSON.stringify({ password, confirmation }),
+    });
+    form.reset();
+    document.querySelectorAll("[data-password-toggle]").forEach((toggle) => {
+      setPasswordVisibility($(`#${toggle.dataset.passwordTarget}`), toggle, false);
+    });
+    message("Manager password updated. It applies at the next sign-in.");
+  } catch (error) {
+    message(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
 function formatDate(value) {
   return value ? new Intl.DateTimeFormat("en-NG", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value)) : "";
 }
@@ -228,12 +311,12 @@ function formatAgreementDate(value) {
     : today;
 }
 
-function setPasswordVisibility(visible) {
-  $("#password").type = visible ? "text" : "password";
-  $("#toggle-password").setAttribute("aria-label", visible ? "Hide password" : "Show password");
-  $("#toggle-password").setAttribute("aria-pressed", String(visible));
-  $(".eye-open").hidden = visible;
-  $(".eye-closed").hidden = !visible;
+function setPasswordVisibility(input, button, visible) {
+  input.type = visible ? "text" : "password";
+  button.setAttribute("aria-label", visible ? "Hide password" : "Show password");
+  button.setAttribute("aria-pressed", String(visible));
+  button.querySelector(".eye-open").hidden = visible;
+  button.querySelector(".eye-closed").hidden = !visible;
 }
 
 function signaturePad(canvas) {
@@ -330,6 +413,11 @@ function renderAgreement(record) {
   const ownerSigned = Boolean(record?.owner_signature);
   managerPanel.hidden = currentRole !== "manager";
   adminPanel.hidden = currentRole !== "admin";
+  $("#manager-form").hidden = managerSigned;
+  $("#manager-signed-message").hidden = !managerSigned;
+  $("#manager-signed-message").textContent = ownerSigned
+    ? "Both signatures are complete. This agreement is final, and you cannot sign it again."
+    : "Your signature has been submitted. The CEO is reviewing the agreement; you cannot sign it again.";
   $("#manager-submit").disabled = managerSigned;
   $("#manager-name").value = record?.manager_name || "";
   $("#manager-email").value = record?.manager_email || "";
@@ -379,6 +467,34 @@ document.querySelectorAll("[data-role-choice]").forEach((button) => {
   });
 });
 
+function selectAdminTab(name) {
+  activeAdminTab = name;
+  document.querySelectorAll("[data-admin-tab]").forEach((button) => {
+    const selected = button.dataset.adminTab === name;
+    button.classList.toggle("is-active", selected);
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+  });
+  document.querySelectorAll(".admin-tab-page").forEach((page) => {
+    page.hidden = page.id !== `admin-tab-${name}`;
+  });
+  if (name === "visitors") loadVisitorAnalytics();
+}
+
+document.querySelectorAll("[data-admin-tab]").forEach((button) => {
+  button.addEventListener("click", () => selectAdminTab(button.dataset.adminTab));
+});
+
+$("#refresh-visitors").addEventListener("click", loadVisitorAnalytics);
+
+function connectPasswordToggle(button) {
+  const input = $(`#${button.dataset.passwordTarget}`);
+  button.addEventListener("click", () => setPasswordVisibility(input, button, input.type !== "text"));
+}
+
+connectPasswordToggle($("#toggle-password"));
+document.querySelectorAll("[data-password-toggle]").forEach(connectPasswordToggle);
+
 $("#maintenance-admin-access").addEventListener("click", () => {
   currentRole = null;
   maintenanceView.hidden = true;
@@ -408,10 +524,6 @@ $("#maintenance-toggle").addEventListener("click", async () => {
   } finally {
     button.disabled = false;
   }
-});
-
-$("#toggle-password").addEventListener("click", () => {
-  setPasswordVisibility($("#password").type !== "text");
 });
 
 $("#manager-name").addEventListener("input", (event) => {
@@ -445,11 +557,13 @@ async function showWorkspace(role) {
   loginView.hidden = true;
   appView.hidden = false;
   $("#role-label").textContent = role === "admin" ? "CEO / Admin" : "Manager";
+  if (role === "admin") selectAdminTab("agreement");
   await loadAgreement();
-  if (role === "admin") {
-    clearInterval(window.adminRefresh);
-    window.adminRefresh = setInterval(loadAgreement, 20000);
-  }
+  clearInterval(window.agreementRefresh);
+  window.agreementRefresh = setInterval(() => {
+    loadAgreement();
+    if (currentRole === "admin" && activeAdminTab === "visitors") loadVisitorAnalytics();
+  }, 20000);
 }
 
 $("#login-form").addEventListener("submit", async (event) => {
@@ -461,7 +575,7 @@ $("#login-form").addEventListener("submit", async (event) => {
       body: JSON.stringify({ role: $("#role").value, password: $("#password").value }),
     });
     $("#password").value = "";
-    setPasswordVisibility(false);
+    setPasswordVisibility($("#password"), $("#toggle-password"), false);
     await showWorkspace(result.role);
   } catch (error) {
     $("#login-error").textContent = error.message;
@@ -479,12 +593,12 @@ $("#logout").addEventListener("click", async () => {
     message(error.message, true);
     return;
   }
-  clearInterval(window.adminRefresh);
+  clearInterval(window.agreementRefresh);
   clearInterval(window.siteStatusRefresh);
   currentRole = null;
   agreement = null;
   $("#password").value = "";
-  setPasswordVisibility(false);
+  setPasswordVisibility($("#password"), $("#toggle-password"), false);
   appView.hidden = true;
   loginView.hidden = false;
   maintenanceView.hidden = true;
@@ -580,7 +694,52 @@ function downloadAgreement() {
 $("#download-agreement").addEventListener("click", downloadAgreement);
 $("#print-agreement").addEventListener("click", () => window.print());
 
+async function recordVisitorVisit() {
+  try {
+    await api("/api/visitor", {
+      method: "POST",
+      body: JSON.stringify({ consent: true }),
+    });
+  } catch (error) {
+    message(error.message, true);
+  }
+}
+
+function initializeVisitorConsent() {
+  let consent = null;
+  try {
+    consent = localStorage.getItem("dina-analytics-consent");
+  } catch {
+    message("This browser could not load your privacy preference.");
+  }
+  if (consent === "accepted") {
+    recordVisitorVisit();
+  } else if (consent !== "declined") {
+    $("#analytics-consent").hidden = false;
+  }
+}
+
+$("#analytics-accept").addEventListener("click", () => {
+  try {
+    localStorage.setItem("dina-analytics-consent", "accepted");
+  } catch {
+    message("Your consent applies for this visit, but this browser could not save the choice.");
+  }
+  $("#analytics-consent").hidden = true;
+  recordVisitorVisit();
+});
+
+$("#analytics-decline").addEventListener("click", () => {
+  try {
+    localStorage.setItem("dina-analytics-consent", "declined");
+  } catch {
+    message("Your choice applies for this visit, but this browser could not save it.");
+  }
+  $("#analytics-consent").hidden = true;
+});
+
 async function initialize() {
+  initializeVisitorConsent();
   await refreshSiteStatus();
   try {
     const session = await api("/api/session");

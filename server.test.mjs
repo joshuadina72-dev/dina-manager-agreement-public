@@ -54,7 +54,7 @@ test("serves the password-gated agreement landing page", async () => {
 
   const stylesheet = await fetch(`${baseUrl}/styles.css`);
   assert.equal(stylesheet.headers.get("cache-control"), "no-store");
-  assert.match(await stylesheet.text(), /background:#fffefa!important;color-scheme:light;forced-color-adjust:none/);
+  assert.match(await stylesheet.text(), /background:#fffefa!important;color-scheme:only light;forced-color-adjust:none/);
 
   const script = await fetch(`${baseUrl}/app.js`);
   assert.equal(script.headers.get("cache-control"), "no-store");
@@ -172,6 +172,66 @@ test("requires the correct role before signature operations", async () => {
   const missingConfig = await fetch(`${baseUrl}/api/agreement`, { headers: { cookie } });
   assert.equal(missingConfig.status, 503);
   assert.match((await missingConfig.json()).error, /DATABASE_URL/);
+});
+
+test("protects visitor analytics and manager password administration", async () => {
+  const noConsent = await fetch(`${baseUrl}/api/visitor`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ consent: false }),
+  });
+  assert.equal(noConsent.status, 400);
+  assert.match((await noConsent.json()).error, /require consent/);
+
+  const consented = await fetch(`${baseUrl}/api/visitor`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "user-agent": "SamsungBrowser/25.0 Android" },
+    body: JSON.stringify({ consent: true }),
+  });
+  assert.equal(consented.status, 503);
+  assert.match((await consented.json()).error, /temporarily unavailable/);
+  assert.equal(consented.headers.get("set-cookie"), null);
+
+  const unauthorizedStats = await fetch(`${baseUrl}/api/admin/visitors`);
+  assert.equal(unauthorizedStats.status, 401);
+
+  const managerLogin = await fetch(`${baseUrl}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ role: "manager", password: "test-manager-password" }),
+  });
+  const managerCookie = managerLogin.headers.get("set-cookie").split(";")[0];
+  const managerStats = await fetch(`${baseUrl}/api/admin/visitors`, { headers: { cookie: managerCookie } });
+  assert.equal(managerStats.status, 403);
+  const managerPasswordUpdate = await fetch(`${baseUrl}/api/admin/manager-password`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: managerCookie },
+    body: JSON.stringify({ password: "a-long-new-password", confirmation: "a-long-new-password" }),
+  });
+  assert.equal(managerPasswordUpdate.status, 403);
+
+  const adminLogin = await fetch(`${baseUrl}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ role: "admin", password: "test-admin-password" }),
+  });
+  const adminCookie = adminLogin.headers.get("set-cookie").split(";")[0];
+  const adminStats = await fetch(`${baseUrl}/api/admin/visitors`, { headers: { cookie: adminCookie } });
+  assert.equal(adminStats.status, 503);
+
+  const invalidPassword = await fetch(`${baseUrl}/api/admin/manager-password`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: adminCookie },
+    body: JSON.stringify({ password: "short", confirmation: "short" }),
+  });
+  assert.equal(invalidPassword.status, 400);
+  const unavailablePassword = await fetch(`${baseUrl}/api/admin/manager-password`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: adminCookie },
+    body: JSON.stringify({ password: "a-long-new-password", confirmation: "a-long-new-password" }),
+  });
+  assert.equal(unavailablePassword.status, 503);
+  assert.match((await unavailablePassword.json()).error, /DATABASE_URL/);
 });
 
 test("requires a manager legal name before accepting a signature", async () => {
