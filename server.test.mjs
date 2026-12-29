@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createServer } from "node:net";
+import { setTimeout as delay } from "node:timers/promises";
+import { after, before, test } from "node:test";
+
+let child;
+let baseUrl;
+
+before(async () => {
+  const socket = createServer();
+  await new Promise((resolve) => socket.listen(0, "127.0.0.1", resolve));
+  const { port } = socket.address();
+  await new Promise((resolve) => socket.close(resolve));
+  baseUrl = `http://127.0.0.1:${port}`;
+  child = spawn(process.execPath, ["server.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      SESSION_SECRET: "test-only-session-secret-which-is-long-enough",
+      MANAGER_PASSWORD: "test-manager-password",
+      ADMIN_PASSWORD: "test-admin-password",
+      NODE_ENV: "test",
+      DATABASE_URL: "",
+    },
+    stdio: "ignore",
+  });
+  let ready = false;
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    try {
+      const response = await fetch(baseUrl);
+      if (response.ok) {
+        ready = true;
+        break;
+      }
+    } catch {
+      await delay(50);
+    }
+  }
+  assert.equal(ready, true, "server should start for integration checks");
+});
+
+after(() => {
+  child?.kill();
+});
+
+test("serves the password-gated agreement landing page", async () => {
+  const response = await fetch(baseUrl);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+  assert.match(await response.text(), /Manager Appointment Agreement/);
+});
+
+test("rejects incorrect passwords and issues a protected role cookie", async () => {
+  const rejected = await fetch(`${baseUrl}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ role: "admin", password: "wrong" }),
+  });
+  assert.equal(rejected.status, 401);
+
+  const accepted = await fetch(`${baseUrl}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ role: "manager", password: "test-manager-password" }),
+  });
+  assert.equal(accepted.status, 200);
+  assert.match(accepted.headers.get("set-cookie"), /HttpOnly/);
+  assert.match(accepted.headers.get("set-cookie"), /SameSite=Strict/);
+});
+
+test("requires the correct role before signature operations", async () => {
+  const response = await fetch(`${baseUrl}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ role: "manager", password: "test-manager-password" }),
+  });
+  const cookie = response.headers.get("set-cookie").split(";")[0];
+  const forbidden = await fetch(`${baseUrl}/api/owner-sign`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ signature: "data:image/png;base64,AA==" }),
+  });
+  assert.equal(forbidden.status, 403);
+
+  const missingConfig = await fetch(`${baseUrl}/api/agreement`, { headers: { cookie } });
+  assert.equal(missingConfig.status, 503);
+  assert.match((await missingConfig.json()).error, /DATABASE_URL/);
+});
+
+test("requires a manager legal name before accepting a signature", async () => {
+  const response = await fetch(`${baseUrl}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ role: "manager", password: "test-manager-password" }),
+  });
+  const cookie = response.headers.get("set-cookie").split(";")[0];
+  const rejected = await fetch(`${baseUrl}/api/manager-sign`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      email: "manager@example.com",
+      phone: "+234000000000",
+      address: "Lagos",
+      signature: "data:image/png;base64,AA==",
+      accepted: true,
+    }),
+  });
+  assert.equal(rejected.status, 400);
+  assert.match((await rejected.json()).error, /full legal name/);
+});

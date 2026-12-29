@@ -1,0 +1,312 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import pg from "pg";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const port = Number(process.env.PORT || 3000);
+const cookieName = "dina_session";
+const sessionTtlSeconds = 8 * 60 * 60;
+const { Pool } = pg;
+
+function safeEqual(left, right) {
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function sign(value) {
+  return createHmac("sha256", process.env.SESSION_SECRET).update(value).digest("base64url");
+}
+
+function createSession(role) {
+  const payload = Buffer.from(
+    JSON.stringify({ role, exp: Math.floor(Date.now() / 1000) + sessionTtlSeconds }),
+  ).toString("base64url");
+  return `${payload}.${sign(payload)}`;
+}
+
+function readSession(req) {
+  const cookies = Object.fromEntries(
+    (req.headers.cookie || "")
+      .split(";")
+      .map((part) => part.trim().split("="))
+      .filter(([key, value]) => key && value)
+      .map(([key, ...value]) => [key, value.join("=")]),
+  );
+  const [payload, signature] = (cookies[cookieName] || "").split(".");
+  if (!payload || !signature || !safeEqual(signature, sign(payload))) return null;
+  try {
+    const session = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (!["manager", "admin"].includes(session.role) || session.exp <= Date.now() / 1000) return null;
+    return session;
+  } catch {
+    return null;
+  }
+}
+
+function sendJson(res, status, body, headers = {}) {
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    ...headers,
+  });
+  res.end(JSON.stringify(body));
+}
+
+async function readJson(req) {
+  let raw = "";
+  for await (const chunk of req) {
+    raw += chunk;
+    if (raw.length > 120_000) throw Object.assign(new Error("Request is too large"), { status: 413 });
+  }
+  try {
+    return JSON.parse(raw || "{}");
+  } catch {
+    throw Object.assign(new Error("Invalid JSON"), { status: 400 });
+  }
+}
+
+function requireRole(req, res, role) {
+  const session = readSession(req);
+  if (!session) {
+    sendJson(res, 401, { error: "Please sign in to continue." });
+    return null;
+  }
+  if (role && session.role !== role) {
+    sendJson(res, 403, { error: "You do not have permission to do that." });
+    return null;
+  }
+  return session;
+}
+
+function validateSignature(value) {
+  return typeof value === "string" &&
+    value.length < 100_000 &&
+    /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(value);
+}
+
+const db = process.env.DATABASE_URL ? new Pool({ connectionString: process.env.DATABASE_URL }) : null;
+
+async function getAgreement() {
+  if (!db) throw Object.assign(new Error("DATABASE_URL is not configured"), { status: 503 });
+  const { rows } = await db.query(`
+    SELECT agreement_date, manager_name, manager_email, manager_phone, manager_address,
+      manager_signature, manager_signed_at, owner_signature, owner_signed_at
+    FROM manager_agreements WHERE id = 1
+  `);
+  if (!rows[0]) return null;
+  const record = rows[0];
+  record.agreement_date = record.agreement_date instanceof Date
+    ? record.agreement_date.toISOString().slice(0, 10)
+    : String(record.agreement_date).slice(0, 10);
+  return record;
+}
+
+async function initializeDatabase() {
+  if (!db) return;
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS manager_agreements (
+      id SMALLINT PRIMARY KEY CHECK (id = 1),
+      agreement_date DATE NOT NULL DEFAULT CURRENT_DATE,
+      manager_name TEXT NOT NULL,
+      manager_email TEXT NOT NULL,
+      manager_phone TEXT NOT NULL,
+      manager_address TEXT NOT NULL,
+      manager_signature TEXT,
+      manager_signed_at TIMESTAMPTZ,
+      owner_signature TEXT,
+      owner_signed_at TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await db.query(`
+    INSERT INTO manager_agreements (id, manager_name, manager_email, manager_phone, manager_address)
+    VALUES (1, '', '', '', '')
+    ON CONFLICT (id) DO NOTHING
+  `);
+}
+
+function checkOrigin(req) {
+  const origin = req.headers.origin;
+  if (origin && new URL(origin).host !== req.headers.host) {
+    throw Object.assign(new Error("Cross-origin request rejected"), { status: 403 });
+  }
+}
+
+async function handler(req, res) {
+  const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+  if (req.method === "GET" && url.pathname === "/favicon.ico") {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+  if (req.method === "GET" && url.pathname === "/") {
+    const html = await readFile(path.join(here, "public", "index.html"));
+    res.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "content-security-policy": "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+    });
+    res.end(html);
+    return;
+  }
+  if (req.method === "GET" && url.pathname === "/styles.css") {
+    const css = await readFile(path.join(here, "public", "styles.css"));
+    res.writeHead(200, { "content-type": "text/css; charset=utf-8", "x-content-type-options": "nosniff" });
+    res.end(css);
+    return;
+  }
+  if (req.method === "GET" && url.pathname === "/app.js") {
+    const js = await readFile(path.join(here, "public", "app.js"));
+    res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "x-content-type-options": "nosniff" });
+    res.end(js);
+    return;
+  }
+
+  if (url.pathname.startsWith("/api/") && req.method !== "GET") checkOrigin(req);
+
+  if (req.method === "POST" && url.pathname === "/api/login") {
+    const body = await readJson(req);
+    const expected = body.role === "manager"
+      ? process.env.MANAGER_PASSWORD
+      : body.role === "admin" ? process.env.ADMIN_PASSWORD : null;
+    if (!expected || typeof body.password !== "string" || !safeEqual(body.password, expected)) {
+      sendJson(res, 401, { error: "Password not accepted." });
+      return;
+    }
+    sendJson(res, 200, { role: body.role }, {
+      "set-cookie": `${cookieName}=${createSession(body.role)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${sessionTtlSeconds}${process.env.NODE_ENV === "production" ? "; Secure" : ""}`,
+    });
+    return;
+  }
+  if (req.method === "POST" && url.pathname === "/api/logout") {
+    sendJson(res, 200, { ok: true }, {
+      "set-cookie": `${cookieName}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${process.env.NODE_ENV === "production" ? "; Secure" : ""}`,
+    });
+    return;
+  }
+  if (req.method === "GET" && url.pathname === "/api/session") {
+    const session = readSession(req);
+    sendJson(res, 200, { role: session?.role || null });
+    return;
+  }
+  if (req.method === "GET" && url.pathname === "/api/agreement") {
+    if (!requireRole(req, res)) return;
+    try {
+      const agreement = await getAgreement();
+      if (!agreement) {
+        sendJson(res, 503, { error: "Agreement record is not initialized." });
+        return;
+      }
+      sendJson(res, 200, agreement);
+    } catch (error) {
+      sendJson(res, error.status || 500, { error: error.status ? error.message : "Could not load the agreement." });
+    }
+    return;
+  }
+  if (req.method === "POST" && url.pathname === "/api/manager-sign") {
+    if (!requireRole(req, res, "manager")) return;
+    try {
+      const body = await readJson(req);
+      if (!validateSignature(body.signature) || body.accepted !== true) {
+        sendJson(res, 400, { error: "Complete the agreement and add your signature before submitting." });
+        return;
+      }
+      if (typeof body.name !== "string" || !body.name.trim() || body.name.length > 300) {
+        sendJson(res, 400, { error: "Enter your full legal name before signing." });
+        return;
+      }
+      for (const key of ["email", "phone", "address"]) {
+        if (typeof body[key] !== "string" || !body[key].trim() || body[key].length > 300) {
+          sendJson(res, 400, { error: "Enter valid contact details before signing." });
+          return;
+        }
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim())) {
+        sendJson(res, 400, { error: "Enter a valid email address before signing." });
+        return;
+      }
+      if (!db) throw Object.assign(new Error("DATABASE_URL is not configured"), { status: 503 });
+      const result = await db.query(`
+        UPDATE manager_agreements SET
+          manager_name = $1,
+          manager_email = $2,
+          manager_phone = $3,
+          manager_address = $4,
+          manager_signature = $5,
+          manager_signed_at = NOW(),
+          owner_signature = NULL,
+          owner_signed_at = NULL,
+          updated_at = NOW()
+        WHERE id = 1 AND manager_signature IS NULL
+        RETURNING manager_signed_at
+      `, [body.name.trim(), body.email.trim(), body.phone.trim(), body.address.trim(), body.signature]);
+      if (!result.rowCount) {
+        sendJson(res, 409, { error: "This agreement has already been signed by the manager." });
+        return;
+      }
+      sendJson(res, 200, { ok: true, manager_signed_at: result.rows[0].manager_signed_at });
+    } catch (error) {
+      sendJson(res, error.status || 500, { error: error.status ? error.message : "Could not save the manager signature." });
+    }
+    return;
+  }
+  if (req.method === "POST" && url.pathname === "/api/owner-sign") {
+    if (!requireRole(req, res, "admin")) return;
+    try {
+      const body = await readJson(req);
+      if (!validateSignature(body.signature)) {
+        sendJson(res, 400, { error: "Add the CEO signature before countersigning." });
+        return;
+      }
+      if (!db) throw Object.assign(new Error("DATABASE_URL is not configured"), { status: 503 });
+      const result = await db.query(`
+        UPDATE manager_agreements SET
+          owner_signature = $1,
+          owner_signed_at = NOW(),
+          updated_at = NOW()
+        WHERE id = 1 AND manager_signature IS NOT NULL AND owner_signature IS NULL
+        RETURNING owner_signed_at
+      `, [body.signature]);
+      if (!result.rowCount) {
+        sendJson(res, 409, { error: "The manager must sign first, or the CEO has already signed." });
+        return;
+      }
+      sendJson(res, 200, { ok: true, owner_signed_at: result.rows[0].owner_signed_at });
+    } catch (error) {
+      sendJson(res, error.status || 500, { error: error.status ? error.message : "Could not save the CEO signature." });
+    }
+    return;
+  }
+  sendJson(res, 404, { error: "Not found." });
+}
+
+if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) {
+  console.error("SESSION_SECRET must be set to a random value of at least 32 characters.");
+  process.exit(1);
+}
+
+async function start() {
+  if (process.env.NODE_ENV === "production" && !db) {
+    throw new Error("DATABASE_URL must be configured in production.");
+  }
+  await initializeDatabase();
+  createServer((req, res) => {
+    handler(req, res).catch((error) => {
+      console.error(error);
+      if (!res.headersSent) sendJson(res, error.status || 500, { error: "The request could not be completed." });
+      else res.destroy();
+    });
+  }).listen(port, () => console.log(`Dina agreement site listening on port ${port}`));
+}
+
+start().catch((error) => {
+  console.error("Could not initialize the agreement database.", error);
+  process.exit(1);
+});

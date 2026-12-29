@@ -1,0 +1,326 @@
+const $ = (selector) => document.querySelector(selector);
+const loginView = $("#login-view");
+const appView = $("#app-view");
+const toast = $("#toast");
+const today = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "long", year: "numeric" }).format(new Date());
+let currentRole = null;
+let agreement = null;
+let toastTimer;
+
+$("#agreement-date").textContent = today;
+$("#paper-date").textContent = today;
+$("#year").textContent = new Date().getFullYear();
+$("#ops-year").textContent = new Date().getFullYear();
+
+function message(text, isError = false) {
+  toast.textContent = text;
+  toast.style.background = isError ? "#853f37" : "";
+  toast.classList.add("visible");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove("visible"), 3600);
+}
+
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    ...options,
+    headers: { "content-type": "application/json", ...options.headers },
+    credentials: "same-origin",
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Request failed.");
+  return data;
+}
+
+function formatDate(value) {
+  return value ? new Intl.DateTimeFormat("en-NG", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value)) : "";
+}
+
+function formatAgreementDate(value) {
+  return value
+    ? new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+      .format(new Date(`${value}T12:00:00Z`))
+    : today;
+}
+
+function signaturePad(canvas) {
+  const context = canvas.getContext("2d");
+  const box = canvas.parentElement;
+  let drawing = false;
+  let inked = false;
+  let previous = null;
+  const resize = () => {
+    const ratio = Math.max(window.devicePixelRatio || 1, 1);
+    const rect = box.getBoundingClientRect();
+    const snapshot = inked ? canvas.toDataURL() : null;
+    canvas.width = Math.round(rect.width * ratio);
+    canvas.height = Math.round(rect.height * ratio);
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.strokeStyle = "#172530";
+    context.fillStyle = "#172530";
+    context.lineWidth = 2;
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    if (snapshot) {
+      const image = new Image();
+      image.onload = () => context.drawImage(image, 0, 0, rect.width, rect.height);
+      image.src = snapshot;
+    }
+  };
+  const point = (event) => {
+    const rect = canvas.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  };
+  canvas.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    canvas.setPointerCapture(event.pointerId);
+    drawing = true;
+    previous = point(event);
+    context.beginPath();
+    context.arc(previous.x, previous.y, 1, 0, Math.PI * 2);
+    context.fill();
+    inked = true;
+    box.classList.add("has-ink");
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (!drawing) return;
+    event.preventDefault();
+    const next = point(event);
+    context.beginPath();
+    context.moveTo(previous.x, previous.y);
+    context.lineTo(next.x, next.y);
+    context.stroke();
+    previous = next;
+  });
+  const stop = () => { drawing = false; previous = null; };
+  canvas.addEventListener("pointerup", stop);
+  canvas.addEventListener("pointercancel", stop);
+  const clear = () => {
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    inked = false;
+    box.classList.remove("has-ink");
+  };
+  const data = () => {
+    if (!inked) return "";
+    const image = document.createElement("canvas");
+    const rect = canvas.getBoundingClientRect();
+    image.width = rect.width;
+    image.height = rect.height;
+    image.getContext("2d").drawImage(canvas, 0, 0, rect.width, rect.height);
+    return image.toDataURL("image/png");
+  };
+  new ResizeObserver(resize).observe(box);
+  return { clear, data };
+}
+
+const pads = {
+  manager: signaturePad($("#manager-signature")),
+  owner: signaturePad($("#owner-signature")),
+};
+
+document.querySelectorAll("[data-clear]").forEach((button) => {
+  button.addEventListener("click", () => pads[button.dataset.clear === "manager-signature" ? "manager" : "owner"].clear());
+});
+
+function setStatus(text, isComplete) {
+  const pill = $("#status-pill");
+  pill.textContent = text;
+  pill.className = `status-pill ${isComplete ? "complete" : "pending"}`;
+}
+
+function renderAgreement(record) {
+  agreement = record;
+  const agreementDate = formatAgreementDate(record.agreement_date);
+  $("#agreement-date").textContent = agreementDate;
+  $("#paper-date").textContent = agreementDate;
+  const managerSigned = Boolean(record?.manager_signature);
+  const ownerSigned = Boolean(record?.owner_signature);
+  $("#manager-panel").hidden = currentRole !== "manager";
+  $("#admin-panel").hidden = currentRole !== "admin";
+  $("#manager-submit").disabled = managerSigned;
+  $("#manager-name").value = record?.manager_name || "";
+  $("#manager-email").value = record?.manager_email || "";
+  $("#manager-phone").value = record?.manager_phone || "";
+  $("#manager-address").value = record?.manager_address || "";
+  $("#manager-step-status").textContent = managerSigned ? "SIGNED" : "TO COMPLETE";
+  const managerName = record?.manager_name || "Manager";
+  $("#manager-name-copy").textContent = managerName;
+  $("#manager-signature-name").textContent = managerName;
+  $("#admin-manager-name").textContent = managerName;
+  $("#admin-step-status").textContent = ownerSigned ? "SIGNED" : managerSigned ? "READY TO SIGN" : "AWAITING MANAGER";
+  $("#admin-notice-text").textContent = managerSigned
+    ? `New manager signature received ${formatDate(record.manager_signed_at)}. Review and countersign below.`
+    : "The manager’s signed agreement will appear here.";
+  $("#admin-notice").classList.toggle("is-pending", managerSigned && !ownerSigned);
+  $("#admin-manager-details").textContent = managerSigned
+    ? `${record.manager_email} · ${record.manager_phone} · ${record.manager_address}`
+    : "Details appear after the manager submits.";
+  $("#manager-summary").textContent = managerSigned ? `Signed electronically · ${formatDate(record.manager_signed_at)}` : "Signature pending";
+  $("#owner-submit").disabled = !managerSigned || ownerSigned;
+  $("#download-agreement").hidden = !ownerSigned;
+  if (managerSigned) {
+    $("#manager-name").readOnly = true;
+    $("#manager-email").readOnly = true;
+    $("#manager-phone").readOnly = true;
+    $("#manager-address").readOnly = true;
+    $("#manager-accepted").disabled = true;
+    $("#manager-step-status").style.color = "#367254";
+  }
+  setStatus(ownerSigned ? "Fully executed" : managerSigned ? "Awaiting CEO signature" : "Awaiting manager", ownerSigned);
+  if (currentRole === "admin" && managerSigned && !ownerSigned) {
+    $("#admin-notice").setAttribute("aria-label", "Admin notification: manager signed agreement awaiting owner countersign");
+  }
+  $("#agreement-paper").querySelectorAll(".signature-summary img").forEach((img) => img.remove());
+  if (managerSigned) addSignatureToPaper(record.manager_signature, 0);
+  if (ownerSigned) addSignatureToPaper(record.owner_signature, 1);
+}
+
+$("#manager-name").addEventListener("input", (event) => {
+  const name = event.target.value.trim() || "Manager";
+  $("#manager-name-copy").textContent = name;
+  $("#manager-signature-name").textContent = name;
+});
+
+function addSignatureToPaper(src, index) {
+  const target = $("#agreement-paper").querySelectorAll(".signature-summary > div")[index];
+  const image = document.createElement("img");
+  image.alt = index === 0 ? "Manager electronic signature" : "Chief Executive Officer electronic signature";
+  image.src = src;
+  target.insertBefore(image, target.querySelector("p"));
+}
+
+async function loadAgreement() {
+  try {
+    renderAgreement(await api("/api/agreement"));
+  } catch (error) {
+    $("#notice").hidden = false;
+    $("#notice").textContent = error.message;
+  }
+}
+
+async function showWorkspace(role) {
+  currentRole = role;
+  loginView.hidden = true;
+  appView.hidden = false;
+  $("#role-label").textContent = role === "admin" ? "CEO / Admin" : "Manager";
+  await loadAgreement();
+  if (role === "admin") {
+    clearInterval(window.adminRefresh);
+    window.adminRefresh = setInterval(loadAgreement, 20000);
+  }
+}
+
+$("#login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("#login-error").textContent = "";
+  try {
+    const result = await api("/api/login", {
+      method: "POST",
+      body: JSON.stringify({ role: $("#role").value, password: $("#password").value }),
+    });
+    $("#password").value = "";
+    await showWorkspace(result.role);
+  } catch (error) {
+    $("#login-error").textContent = error.message;
+  }
+});
+
+$("#logout").addEventListener("click", async () => {
+  await api("/api/logout", { method: "POST", body: "{}" });
+  clearInterval(window.adminRefresh);
+  currentRole = null;
+  agreement = null;
+  appView.hidden = true;
+  loginView.hidden = false;
+});
+
+$("#manager-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!pads.manager.data()) {
+    message("Please add your signature before submitting.", true);
+    return;
+  }
+  const button = $("#manager-submit");
+  button.disabled = true;
+  try {
+    await api("/api/manager-sign", {
+      method: "POST",
+      body: JSON.stringify({
+        name: $("#manager-name").value,
+        email: $("#manager-email").value,
+        phone: $("#manager-phone").value,
+        address: $("#manager-address").value,
+        signature: pads.manager.data(),
+        accepted: $("#manager-accepted").checked,
+      }),
+    });
+    message("Your signature has been submitted. The CEO has been notified in the admin panel.");
+    await loadAgreement();
+  } catch (error) {
+    message(error.message, true);
+    button.disabled = false;
+  }
+});
+
+$("#owner-submit").addEventListener("click", async () => {
+  if (!pads.owner.data()) {
+    message("Please add the CEO signature before countersigning.", true);
+    return;
+  }
+  const button = $("#owner-submit");
+  button.disabled = true;
+  try {
+    await api("/api/owner-sign", { method: "POST", body: JSON.stringify({ signature: pads.owner.data() }) });
+    message("Agreement countersigned. The completed document is ready to download.");
+    await loadAgreement();
+  } catch (error) {
+    message(error.message, true);
+    button.disabled = false;
+  }
+});
+
+function escapeHtml(value) {
+  return String(value || "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[character]);
+}
+
+function downloadAgreement() {
+  if (!agreement?.owner_signature) return;
+  const documentHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Dina Technologies — Manager Appointment Agreement</title><style>
+    @page{size:A4;margin:20mm}body{font:12px/1.7 Arial,sans-serif;color:#26343b;max-width:720px;margin:35px auto}
+    header,footer{display:flex;justify-content:space-between;color:#65736d;font-size:10px;letter-spacing:2px}
+    h1{font:600 28px Georgia,serif;color:#172530;margin:12px 0 22px}h2{font-size:13px;margin:18px 0 4px}
+    p{margin:5px 0}.watermark{position:fixed;top:42%;left:50%;transform:translate(-50%,-50%) rotate(-35deg);font-size:36px;letter-spacing:7px;font-weight:bold;color:#b398631c;white-space:nowrap;z-index:-1}
+    .signatures{display:grid;grid-template-columns:1fr 1fr;gap:45px;margin-top:30px;border-top:1px solid #ddd;padding-top:18px}
+    .signatures span{display:block;font-size:9px;letter-spacing:1px;color:#83908a}.signatures img{display:block;width:auto;height:auto;max-width:190px;max-height:65px;object-fit:contain;object-position:left}
+    .signatures b{font-size:11px}.signatures p{font-size:10px;color:#596761}.confidential{margin-top:30px;border-top:1px solid #ddd;padding-top:8px;font-size:9px;letter-spacing:1px;color:#87928b}
+  </style></head><body><div class="watermark">DINA TECHNOLOGIES LTD</div>
+    <header><b>DINA TECHNOLOGIES LTD</b><span>PRIVATE &amp; CONFIDENTIAL</span></header>
+    <p style="margin-top:34px;color:#a68b5d;font-size:10px;letter-spacing:2px">MANAGEMENT APPOINTMENT</p>
+    <h1>Manager Appointment Agreement</h1>
+    <p>This Manager Appointment Agreement (“Agreement”) is made on <b>${escapeHtml(formatAgreementDate(agreement.agreement_date))}</b> between Dina Technologies Ltd (the “Company”) and <b>${escapeHtml(agreement.manager_name)}</b> (the “Manager”).</p>
+    <h2>01 &nbsp; Appointment</h2><p>The Company appoints the Manager to serve as Manager of Dina Technologies Ltd. The Manager accepts the appointment and agrees to act in the Company’s best interests, with reasonable care, skill and good faith.</p>
+    <h2>02 &nbsp; Responsibilities</h2><p>The Manager will coordinate the Company’s day-to-day operations; support delivery of its business plans and objectives; supervise and coordinate assigned personnel and resources; monitor operational performance and report material updates to the Chief Executive Officer; maintain accurate business records; protect confidential information and Company property; and carry out other reasonable management duties assigned by the Chief Executive Officer.</p>
+    <h2>03 &nbsp; Compensation</h2><p>This appointment is unpaid. No salary, commission, allowance or other compensation is due under this Agreement unless the Company and Manager later agree otherwise in a separate written document signed by both parties.</p>
+    <h2>04 &nbsp; Term and termination</h2><p>This Agreement begins on the date stated above and continues until terminated by the Chief Executive Officer of the Company. The Chief Executive Officer may terminate the appointment at any time. The Manager may resign by giving written notice to the Company. On termination, the Manager will promptly return Company property and confidential material.</p>
+    <h2>05 &nbsp; Confidentiality and Company property</h2><p>The Manager will keep non-public Company, customer, partner and personnel information confidential during and after the appointment, use it only for Company business, and promptly return or securely delete it when requested or when the appointment ends.</p>
+    <h2>06 &nbsp; Governing law</h2><p>This Agreement is governed by the laws applicable in Lagos State, Nigeria. The parties submit to the courts with jurisdiction in Lagos State, subject to applicable Nigerian law.</p>
+    <h2>07 &nbsp; Entire agreement and electronic signatures</h2><p>This document records the parties’ agreement on the matters stated here and may be signed electronically and in counterparts. Each party confirms that they have read and understood its terms and intend their electronic signature to authenticate this Agreement.</p>
+    <div class="signatures"><div><span>MANAGER</span><img src="${agreement.manager_signature}" alt="Manager signature"><b>${escapeHtml(agreement.manager_name)}</b><p>${escapeHtml(agreement.manager_email)}<br>${escapeHtml(agreement.manager_phone)}<br>${escapeHtml(agreement.manager_address)}<br>Signed electronically · ${escapeHtml(formatDate(agreement.manager_signed_at))}</p></div>
+    <div><span>FOR THE COMPANY</span><img src="${agreement.owner_signature}" alt="CEO signature"><b>Chief Executive Officer</b><p>Dina Technologies Ltd<br>Signed electronically · ${escapeHtml(formatDate(agreement.owner_signed_at))}</p></div></div>
+    <footer class="confidential"><span>DINA TECHNOLOGIES LTD</span><span>LAGOS, NIGERIA</span></footer>
+  </body></html>`;
+  const blob = new Blob([documentHtml], { type: "text/html;charset=utf-8" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "Dina-Technologies-Manager-Appointment-Agreement.html";
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+$("#download-agreement").addEventListener("click", downloadAgreement);
+$("#print-agreement").addEventListener("click", () => window.print());
+
+api("/api/session").then((session) => {
+  if (session.role) return showWorkspace(session.role);
+}).catch(() => {});

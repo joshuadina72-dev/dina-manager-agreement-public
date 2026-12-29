@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101b26">
+    <title>Dina Technologies | Manager Agreement</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <main class="shell">
+      <section id="login-view" class="login-layout">
+        <div class="login-brand">
+          <div class="brand-mark">D<span>.</span></div>
+          <p class="eyebrow">DINA TECHNOLOGIES LTD</p>
+          <h1>Leadership,<br><em>in writing.</em></h1>
+          <p class="brand-copy">A considered place to review, sign and complete your management agreement.</p>
+          <div class="brand-foot"><span class="live-dot"></span> Private agreement workspace</div>
+        </div>
+        <form id="login-form" class="login-card">
+          <div class="card-topline">SECURE ACCESS <span>01 / 02</span></div>
+          <h2>Welcome</h2>
+          <p class="muted">Choose your sign-in and enter your access password.</p>
+          <label for="role">Your access</label>
+          <select id="role" name="role">
+            <option value="manager">Manager</option>
+            <option value="admin">CEO / Admin</option>
+          </select>
+          <label for="password">Access password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required placeholder="Enter password">
+          <button class="button button-dark full" type="submit">Enter workspace <span aria-hidden="true">↗</span></button>
+          <p id="login-error" class="error" aria-live="polite"></p>
+          <p class="login-note">Access is private to the agreement parties.</p>
+        </form>
+      </section>
+
+      <section id="app-view" class="app-view" hidden>
+        <header class="topbar">
+          <a class="wordmark" href="#" aria-label="Dina Technologies home"><span class="mini-mark">D</span> DINA <b>TECHNOLOGIES</b></a>
+          <div class="top-actions"><span id="role-label" class="role-pill"></span><button id="logout" class="text-button" type="button">Sign out <span aria-hidden="true">↗</span></button></div>
+        </header>
+        <div class="workspace">
+          <div class="page-heading">
+            <div><p class="eyebrow">PEOPLE &amp; OPERATIONS / <span id="ops-year"></span></p><h1>Manager agreement</h1><p class="muted">Review the terms, complete your details and sign securely from any device.</p></div>
+            <div class="status-block"><span class="status-label">AGREEMENT STATUS</span><span id="status-pill" class="status-pill">Loading</span></div>
+          </div>
+          <div id="notice" class="notice" hidden role="status"></div>
+          <div class="content-grid">
+            <article class="document-card">
+              <div class="document-head">
+                <div><span class="document-kicker">APPOINTMENT / MANAGEMENT</span><h2>Manager Appointment<br>Agreement</h2></div>
+                <div class="document-date"><span>AGREEMENT DATE</span><b id="agreement-date"></b></div>
+              </div>
+              <div class="agreement-paper" id="agreement-paper">
+                <div class="watermark" aria-hidden="true">DINA TECHNOLOGIES LTD</div>
+                <div class="paper-brand"><span class="mini-mark">D</span><span>DINA TECHNOLOGIES LTD</span></div>
+                <p class="paper-overline">MANAGEMENT APPOINTMENT</p>
+                <h2>Manager Appointment Agreement</h2>
+                <p class="intro">This Manager Appointment Agreement (“Agreement”) is made on <strong id="paper-date"></strong> between Dina Technologies Ltd (the “Company”) and <strong id="manager-name-copy">Manager</strong> (the “Manager”).</p>
+                <section class="clause"><h3>01 &nbsp; Appointment</h3><p>The Company appoints the Manager to serve as Manager of Dina Technologies Ltd. The Manager accepts the appointment and agrees to act in the Company’s best interests, with reasonable care, skill and good faith.</p></section>
+                <section class="clause"><h3>02 &nbsp; Responsibilities</h3><p>The Manager will coordinate the Company’s day-to-day operations; support delivery of its business plans and objectives; supervise and coordinate assigned personnel and resources; monitor operational performance and report material updates to the Chief Executive Officer; maintain accurate business records; protect confidential information and Company property; and carry out other reasonable management duties assigned by the Chief Executive Officer.</p></section>
+                <section class="clause"><h3>03 &nbsp; Compensation</h3><p>This appointment is unpaid. No salary, commission, allowance or other compensation is due under this Agreement unless the Company and Manager later agree otherwise in a separate written document signed by both parties.</p></section>
+                <section class="clause"><h3>04 &nbsp; Term and termination</h3><p>This Agreement begins on the date stated above and continues until terminated by the Chief Executive Officer of the Company. The Chief Executive Officer may terminate the appointment at any time. The Manager may resign by giving written notice to the Company. On termination, the Manager will promptly return Company property and confidential material.</p></section>
+                <section class="clause"><h3>05 &nbsp; Confidentiality and Company property</h3><p>The Manager will keep non-public Company, customer, partner and personnel information confidential during and after the appointment, use it only for Company business, and promptly return or securely delete it when requested or when the appointment ends.</p></section>
+                <section class="clause"><h3>06 &nbsp; Governing law</h3><p>This Agreement is governed by the laws applicable in Lagos State, Nigeria. The parties submit to the courts with jurisdiction in Lagos State, subject to applicable Nigerian law.</p></section>
+                <section class="clause"><h3>07 &nbsp; Entire agreement and electronic signatures</h3><p>This document records the parties’ agreement on the matters stated here and may be signed electronically and in counterparts. Each party confirms that they have read and understood its terms and intend their electronic signature to authenticate this Agreement.</p></section>
+                <div class="signature-summary">
+                  <div><span>MANAGER</span><b id="manager-signature-name">Manager</b><p id="manager-summary"></p></div>
+                  <div><span>FOR THE COMPANY</span><b>Chief Executive Officer</b><p>Dina Technologies Ltd</p></div>
+                </div>
+                <div class="paper-footer"><span>DINA TECHNOLOGIES LTD</span><span>PRIVATE &amp; CONFIDENTIAL</span></div>
+              </div>
+              <div class="document-actions">
+                <button id="download-agreement" class="button button-light" type="button" hidden>Download signed agreement <span aria-hidden="true">↓</span></button>
+                <button id="print-agreement" class="button button-light" type="button">Print / save as PDF <span aria-hidden="true">↗</span></button>
+              </div>
+            </article>
+
+            <aside class="side-panel">
+              <section id="manager-panel" class="panel-section">
+                <div class="panel-heading"><div><span class="step-number">01</span><h2>Manager details</h2></div><span id="manager-step-status" class="step-status">TO COMPLETE</span></div>
+                <p class="muted small">Your details will appear in the signed agreement.</p>
+                <form id="manager-form">
+                  <label for="manager-name">Full legal name</label><input id="manager-name" required autocomplete="name" placeholder="Enter your full legal name">
+                  <label for="manager-email">Email address</label><input id="manager-email" type="email" autocomplete="email" required placeholder="you@example.com">
+                  <label for="manager-phone">Phone number</label><input id="manager-phone" type="tel" autocomplete="tel" required placeholder="+234">
+                  <label for="manager-address">Address</label><textarea id="manager-address" rows="2" required placeholder="Street, city, state"></textarea>
+                  <div class="signature-label"><label for="manager-signature">Your signature</label><button type="button" class="clear-signature" data-clear="manager-signature">Clear</button></div>
+                  <div class="signature-box"><canvas id="manager-signature" aria-label="Draw your signature"></canvas><span class="signature-hint">Sign here using your finger or mouse</span></div>
+                  <label class="check-row"><input id="manager-accepted" type="checkbox" required><span>I have read and agree to the terms of this agreement.</span></label>
+                  <button id="manager-submit" class="button button-dark full" type="submit">Sign &amp; submit <span aria-hidden="true">↗</span></button>
+                </form>
+              </section>
+              <section id="admin-panel" class="panel-section" hidden>
+                <div class="panel-heading"><div><span class="step-number">02</span><h2>Owner countersign</h2></div><span id="admin-step-status" class="step-status">AWAITING MANAGER</span></div>
+                <div id="admin-notice" class="admin-notice"><span class="notice-dot"></span><span id="admin-notice-text">The manager’s signed agreement will appear here.</span></div>
+                <div class="manager-details-card"><span>MANAGER</span><b id="admin-manager-name">Manager</b><p id="admin-manager-details">Details appear after the manager submits.</p></div>
+                <div class="signature-label"><label for="owner-signature">CEO signature</label><button type="button" class="clear-signature" data-clear="owner-signature">Clear</button></div>
+                <div class="signature-box"><canvas id="owner-signature" aria-label="Draw the CEO signature"></canvas><span class="signature-hint">Sign here using your finger or mouse</span></div>
+                <p class="small muted">By signing, you approve this appointment on behalf of Dina Technologies Ltd.</p>
+                <button id="owner-submit" class="button button-gold full" type="button">Countersign agreement <span aria-hidden="true">↗</span></button>
+              </section>
+              <div class="privacy-note"><span class="lock-icon">⌑</span><p>Signatures are stored securely for this agreement. Signed documents include a company watermark.</p></div>
+            </aside>
+          </div>
+          <footer class="site-footer"><span>© <span id="year"></span> Dina Technologies Ltd</span><span>LAGOS, NIGERIA &nbsp;·&nbsp; SECURE AGREEMENT WORKSPACE</span></footer>
+        </div>
+      </section>
+    </main>
+    <p id="toast" class="toast" role="status" aria-live="polite"></p>
+  </body>
+</html>
