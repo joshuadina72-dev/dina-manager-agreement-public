@@ -199,7 +199,7 @@ async function handler(req, res) {
       return;
     }
     if (typeof body.password !== "string" || !safeEqual(body.password, expected)) {
-      sendJson(res, 401, { error: "Password not accepted." });
+      sendJson(res, 401, { error: "Wrong password." });
       return;
     }
     if (body.role === "manager" && db && await getMaintenanceMode()) {

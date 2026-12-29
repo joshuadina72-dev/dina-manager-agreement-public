@@ -59,6 +59,7 @@ test("rejects incorrect passwords and issues a protected role cookie", async () 
     body: JSON.stringify({ role: "admin", password: "wrong" }),
   });
   assert.equal(rejected.status, 401);
+  assert.equal((await rejected.json()).error, "Wrong password.");
 
   const accepted = await fetch(`${baseUrl}/api/login`, {
     method: "POST",
