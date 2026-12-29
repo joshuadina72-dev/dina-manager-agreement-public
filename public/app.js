@@ -5,10 +5,21 @@ const maintenanceView = $("#maintenance-view");
 const toast = $("#toast");
 const managerPanel = $("#manager-panel");
 const adminPanel = $("#admin-panel");
+const ambientLayers = document.querySelectorAll(".ambient-layer");
+const ambientScenes = [
+  { light: ["#f4f5ef", "#dce9df", "#e9e2d0"], dark: ["#142321", "#315147", "#514a34"], first: "12% 18%", second: "86% 74%" },
+  { light: ["#f2f5f5", "#d9e6e9", "#e7e0d3"], dark: ["#14212a", "#294955", "#504636"], first: "82% 14%", second: "20% 82%" },
+  { light: ["#f4f2ed", "#e6dfd0", "#d9e9e2"], dark: ["#24221b", "#4b4433", "#295047"], first: "18% 78%", second: "82% 22%" },
+  { light: ["#f2f4f0", "#dbe6df", "#dfe3ee"], dark: ["#192321", "#344e43", "#38445d"], first: "48% 10%", second: "88% 86%" },
+  { light: ["#f5f3ef", "#e8dfd3", "#d9e6e9"], dark: ["#24201c", "#514638", "#28454e"], first: "8% 50%", second: "78% 16%" },
+  { light: ["#f1f5f2", "#d8e8e1", "#e9e3cf"], dark: ["#14211f", "#2b4c48", "#504833"], first: "68% 78%", second: "20% 16%" },
+];
 const today = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "long", year: "numeric" }).format(new Date());
 let currentRole = null;
 let agreement = null;
 let maintenanceMode = false;
+let activeAmbientScene = -1;
+let activeAmbientLayer = -1;
 let toastTimer;
 
 $("#agreement-date").textContent = today;
@@ -22,6 +33,67 @@ function message(text, isError = false) {
   toast.classList.add("visible");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.remove("visible"), 3600);
+}
+
+function ambientGradient(index) {
+  const scene = ambientScenes[index];
+  const [base, firstColor, secondColor] = scene[lightMode ? "light" : "dark"];
+  return `radial-gradient(ellipse at ${scene.first}, ${firstColor} 0%, transparent 48%), radial-gradient(ellipse at ${scene.second}, ${secondColor} 0%, transparent 46%), linear-gradient(135deg, ${base}, ${base})`;
+}
+
+function refreshAmbientTheme() {
+  if (activeAmbientScene >= 0 && activeAmbientLayer >= 0) {
+    ambientLayers[activeAmbientLayer].style.background = ambientGradient(activeAmbientScene);
+  }
+}
+
+function changeAmbientScene() {
+  const choices = ambientScenes.map((_, index) => index).filter((index) => index !== activeAmbientScene);
+  const nextScene = choices[Math.floor(Math.random() * choices.length)];
+  const nextLayer = activeAmbientLayer < 0 ? 0 : 1 - activeAmbientLayer;
+  const next = ambientLayers[nextLayer];
+  next.style.background = ambientGradient(nextScene);
+  requestAnimationFrame(() => {
+    next.style.opacity = "1";
+    if (activeAmbientLayer >= 0) ambientLayers[activeAmbientLayer].style.opacity = "0";
+  });
+  activeAmbientScene = nextScene;
+  activeAmbientLayer = nextLayer;
+}
+
+function setLightMode(enabled, persist = true) {
+  document.documentElement.dataset.theme = enabled ? "light" : "dark";
+  refreshAmbientTheme();
+  document.querySelectorAll("[data-theme-toggle]").forEach((button) => {
+    button.textContent = `Light: ${enabled ? "on" : "off"}`;
+    button.setAttribute("aria-pressed", String(enabled));
+    button.setAttribute("aria-label", `Light mode ${enabled ? "on" : "off"}`);
+  });
+  if (persist) {
+    try {
+      localStorage.setItem("dina-light-mode", String(enabled));
+    } catch {
+      message("This browser could not save your theme preference.");
+    }
+  }
+}
+
+let lightMode = true;
+try {
+  lightMode = localStorage.getItem("dina-light-mode") !== "false";
+} catch {
+  message("This browser could not load your saved theme preference.");
+}
+setLightMode(lightMode, false);
+document.querySelectorAll("[data-theme-toggle]").forEach((button) => {
+  button.addEventListener("click", () => {
+    lightMode = !lightMode;
+    setLightMode(lightMode);
+  });
+});
+changeAmbientScene();
+if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  window.ambientSceneTimer = setInterval(changeAmbientScene, 18000);
 }
 
 function updateMaintenanceControls() {

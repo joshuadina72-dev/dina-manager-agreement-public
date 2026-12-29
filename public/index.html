@@ -10,9 +10,14 @@
     <script src="/app.js" defer></script>
   </head>
   <body>
+    <div id="ambient-background" class="ambient-background" aria-hidden="true">
+      <div class="ambient-layer"></div>
+      <div class="ambient-layer"></div>
+    </div>
     <main class="shell">
       <section id="maintenance-view" class="maintenance-view" hidden role="status" aria-live="polite">
         <div class="maintenance-card">
+          <button class="theme-toggle" type="button" data-theme-toggle aria-pressed="true">Light: on</button>
           <div class="brand-mark">D<span>.</span></div>
           <p class="eyebrow">DINA TECHNOLOGIES LTD</p>
           <h1>We’ll be right back.</h1>
@@ -29,7 +34,7 @@
           <div class="brand-foot"><span class="live-dot"></span> Private agreement workspace</div>
         </div>
         <form id="login-form" class="login-card">
-          <div class="card-topline">SECURE ACCESS <span>01 / 02</span></div>
+          <div class="card-topline"><span>SECURE ACCESS</span><button class="theme-toggle" type="button" data-theme-toggle aria-pressed="true">Light: on</button></div>
           <h2>Welcome</h2>
           <p class="muted">Choose the agreement workspace you need to open.</p>
           <span class="field-label">YOUR WORKSPACE</span>
@@ -60,7 +65,7 @@
       <section id="app-view" class="app-view" hidden>
         <header class="topbar">
           <a class="wordmark" href="#" aria-label="Dina Technologies home"><span class="mini-mark">D</span> DINA <b>TECHNOLOGIES</b></a>
-          <div class="top-actions"><span id="role-label" class="role-pill"></span><button id="logout" class="text-button" type="button">Sign out <span aria-hidden="true">↗</span></button></div>
+          <div class="top-actions"><span id="role-label" class="role-pill"></span><button class="theme-toggle" type="button" data-theme-toggle aria-pressed="true">Light: on</button><button id="logout" class="text-button" type="button">Sign out <span aria-hidden="true">↗</span></button></div>
         </header>
         <div class="workspace">
           <div class="page-heading">

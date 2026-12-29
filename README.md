@@ -4,6 +4,8 @@ A small, password-gated agreement workflow for a management appointment at Dina 
 
 The agreement date is set when the app first creates its database record. It includes management responsibilities, an unpaid appointment, termination by the CEO, confidentiality, electronic-signature language, Lagos State, Nigeria governing-law language, and a DINA TECHNOLOGIES LTD watermark. The final agreement can be downloaded as a self-contained HTML document or printed/saved as PDF from a phone or computer.
 
+The interface includes a persistent light/dark theme switch, high-contrast white signature pads, and six low-bandwidth abstract background scenes that crossfade in random order. Background motion is disabled for visitors who request reduced motion.
+
 ## Run locally
 
 1. Create a PostgreSQL database.
