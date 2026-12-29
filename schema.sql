@@ -27,11 +27,10 @@ CREATE TABLE IF NOT EXISTS app_settings (
 INSERT INTO app_settings (id) VALUES (1)
 ON CONFLICT (id) DO NOTHING;
 
-CREATE TABLE IF NOT EXISTS site_visitors (
-  visitor_id TEXT PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS site_visit_totals (
+  hour_bucket TIMESTAMPTZ NOT NULL,
   browser_name TEXT NOT NULL,
   device_type TEXT NOT NULL,
-  first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  visit_count INTEGER NOT NULL DEFAULT 1
+  visit_count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (hour_bucket, browser_name, device_type)
 );

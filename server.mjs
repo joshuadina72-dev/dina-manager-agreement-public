@@ -8,7 +8,6 @@ import pg from "pg";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
 const cookieName = "dina_session";
-const visitorCookieName = "dina_visitor";
 const sessionTtlSeconds = 8 * 60 * 60;
 const { Pool } = pg;
 
@@ -189,14 +188,28 @@ async function initializeDatabase() {
     ON CONFLICT (id) DO NOTHING
   `);
   await db.query(`
-    CREATE TABLE IF NOT EXISTS site_visitors (
-      visitor_id TEXT PRIMARY KEY,
+    CREATE TABLE IF NOT EXISTS site_visit_totals (
+      hour_bucket TIMESTAMPTZ NOT NULL,
       browser_name TEXT NOT NULL,
       device_type TEXT NOT NULL,
-      first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      visit_count INTEGER NOT NULL DEFAULT 1
+      visit_count INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (hour_bucket, browser_name, device_type)
     )
+  `);
+  await db.query(`
+    DO $$
+    BEGIN
+      IF to_regclass('site_visitors') IS NOT NULL THEN
+        INSERT INTO site_visit_totals (hour_bucket, browser_name, device_type, visit_count)
+        SELECT date_trunc('hour', last_seen_at), browser_name, device_type, SUM(visit_count)::integer
+        FROM site_visitors
+        GROUP BY date_trunc('hour', last_seen_at), browser_name, device_type
+        ON CONFLICT (hour_bucket, browser_name, device_type)
+        DO UPDATE SET visit_count = site_visit_totals.visit_count + EXCLUDED.visit_count;
+        DROP TABLE site_visitors;
+      END IF;
+    END;
+    $$
   `);
   await db.query(`
     INSERT INTO manager_agreements (id, manager_name, manager_email, manager_phone, manager_address)
@@ -224,6 +237,16 @@ async function handler(req, res) {
   if (req.method === "GET" && url.pathname === "/favicon.ico") {
     res.writeHead(204);
     res.end();
+    return;
+  }
+  if (req.method === "GET" && url.pathname === "/dina-logo.svg") {
+    const logo = await readFile(path.join(here, "public", "dina-logo.svg"));
+    res.writeHead(200, {
+      "content-type": "image/svg+xml; charset=utf-8",
+      "cache-control": "public, max-age=86400",
+      "x-content-type-options": "nosniff",
+    });
+    res.end(logo);
     return;
   }
   if (req.method === "GET" && url.pathname === "/") {
@@ -306,30 +329,20 @@ async function handler(req, res) {
     return;
   }
   if (req.method === "POST" && url.pathname === "/api/visitor") {
-    const body = await readJson(req);
-    if (body.consent !== true) {
-      sendJson(res, 400, { error: "Visitor statistics require consent." });
-      return;
-    }
+    await readJson(req);
     if (!db) {
       sendJson(res, 503, { error: "Visitor statistics are temporarily unavailable." });
       return;
     }
-    const visitorId = readCookie(req, visitorCookieName) || randomBytes(24).toString("base64url");
     const { browser, device } = describeVisitor(req.headers["user-agent"]);
     try {
       await db.query(`
-        INSERT INTO site_visitors (visitor_id, browser_name, device_type)
-        VALUES ($1, $2, $3)
-        ON CONFLICT (visitor_id) DO UPDATE
-        SET browser_name = EXCLUDED.browser_name,
-            device_type = EXCLUDED.device_type,
-            last_seen_at = NOW(),
-            visit_count = site_visitors.visit_count + 1
-      `, [visitorId, browser, device]);
-      sendJson(res, 200, { ok: true }, {
-        "set-cookie": `${visitorCookieName}=${visitorId}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${process.env.NODE_ENV === "production" ? "; Secure" : ""}`,
-      });
+        INSERT INTO site_visit_totals (hour_bucket, browser_name, device_type, visit_count)
+        VALUES (date_trunc('hour', NOW()), $1, $2, 1)
+        ON CONFLICT (hour_bucket, browser_name, device_type)
+        DO UPDATE SET visit_count = site_visit_totals.visit_count + 1
+      `, [browser, device]);
+      sendJson(res, 200, { ok: true });
     } catch {
       sendJson(res, 503, { error: "Could not record this visit." });
     }
@@ -344,22 +357,23 @@ async function handler(req, res) {
     try {
       const [summary, byDevice, recent] = await Promise.all([
         db.query(`
-          SELECT COUNT(*)::int AS unique_visitors,
-            COUNT(*) FILTER (WHERE first_seen_at >= NOW() - INTERVAL '24 hours')::int AS new_visitors_24h,
-            COALESCE(SUM(visit_count), 0)::int AS total_visits
-          FROM site_visitors
+          SELECT COALESCE(SUM(visit_count) FILTER (
+              WHERE hour_bucket >= NOW() - INTERVAL '24 hours'
+            ), 0)::int AS visits_24h,
+            COALESCE(SUM(visit_count), 0)::int AS total_visits,
+            COUNT(DISTINCT (browser_name, device_type))::int AS device_categories
+          FROM site_visit_totals
         `),
         db.query(`
-          SELECT browser_name, device_type, COUNT(*)::int AS unique_visitors,
-            COALESCE(SUM(visit_count), 0)::int AS total_visits
-          FROM site_visitors
+          SELECT browser_name, device_type, SUM(visit_count)::int AS visits
+          FROM site_visit_totals
           GROUP BY browser_name, device_type
-          ORDER BY unique_visitors DESC, browser_name, device_type
+          ORDER BY visits DESC, browser_name, device_type
         `),
         db.query(`
-          SELECT browser_name, device_type, first_seen_at, last_seen_at, visit_count
-          FROM site_visitors
-          ORDER BY last_seen_at DESC
+          SELECT browser_name, device_type, hour_bucket AS last_seen_at, visit_count
+          FROM site_visit_totals
+          ORDER BY hour_bucket DESC
           LIMIT 25
         `),
       ]);

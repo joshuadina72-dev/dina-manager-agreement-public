@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#101b26">
     <meta name="color-scheme" content="light">
     <title>Dina Technologies | Manager Agreement</title>
-    <link rel="icon" href="data:,">
+    <link rel="icon" href="/dina-logo.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/styles.css">
     <script src="/app.js" defer></script>
   </head>
@@ -21,7 +21,7 @@
       <section id="maintenance-view" class="maintenance-view" hidden role="status" aria-live="polite">
         <div class="maintenance-card">
           <button class="theme-toggle" type="button" data-theme-toggle aria-pressed="true">Light: on</button>
-          <div class="brand-mark">D<span>.</span></div>
+          <img class="brand-logo brand-logo-large" src="/dina-logo.svg" alt="Dina Technologies Ltd">
           <p class="eyebrow">DINA TECHNOLOGIES LTD</p>
           <h1>We’ll be right back.</h1>
           <p>We’re making some changes to the agreement workspace. Please check back shortly.</p>
@@ -30,7 +30,7 @@
       </section>
       <section id="login-view" class="login-layout">
         <div class="login-brand">
-          <div class="brand-mark">D<span>.</span></div>
+          <img class="brand-logo brand-logo-large" src="/dina-logo.svg" alt="Dina Technologies Ltd">
           <p class="eyebrow">DINA TECHNOLOGIES LTD</p>
           <h1>Leadership,<br><em>in writing.</em></h1>
           <p class="brand-copy">A considered place to review, sign and complete your management agreement.</p>
@@ -67,7 +67,7 @@
 
       <section id="app-view" class="app-view" hidden>
         <header class="topbar">
-          <a class="wordmark" href="#" aria-label="Dina Technologies home"><span class="mini-mark">D</span> DINA <b>TECHNOLOGIES</b></a>
+          <a class="wordmark" href="#" aria-label="Dina Technologies home"><img class="brand-logo" src="/dina-logo.svg" alt="Dina Technologies Ltd"></a>
           <div class="top-actions"><span id="role-label" class="role-pill"></span><button class="theme-toggle" type="button" data-theme-toggle aria-pressed="true">Light: on</button><button id="logout" class="text-button" type="button">Sign out <span aria-hidden="true">↗</span></button></div>
         </header>
         <div class="workspace">
@@ -84,7 +84,7 @@
               </div>
               <div class="agreement-paper" id="agreement-paper">
                 <div class="watermark" aria-hidden="true">DINA TECHNOLOGIES LTD</div>
-                <div class="paper-brand"><span class="mini-mark">D</span><span>DINA TECHNOLOGIES LTD</span></div>
+                <div class="paper-brand"><img src="/dina-logo.svg" alt="Dina Technologies Ltd"></div>
                 <p class="paper-overline">MANAGEMENT APPOINTMENT</p>
                 <h2>Manager Appointment Agreement</h2>
                 <p class="intro">This Manager Appointment Agreement (“Agreement”) is made on <strong id="paper-date"></strong> between Dina Technologies Ltd (the “Company”) and <strong id="manager-name-copy">Manager</strong> (the “Manager”).</p>
@@ -97,7 +97,7 @@
                 <section class="clause"><h3>07 &nbsp; Entire agreement and electronic signatures</h3><p>This document records the parties’ agreement on the matters stated here and may be signed electronically and in counterparts. Each party confirms that they have read and understood its terms and intend their electronic signature to authenticate this Agreement.</p></section>
                 <div class="signature-summary">
                   <div><span>MANAGER</span><b id="manager-signature-name">Manager</b><p id="manager-summary"></p></div>
-                  <div><span>FOR THE COMPANY</span><b>Chief Executive Officer</b><p>Dina Technologies Ltd</p></div>
+                  <div><span>FOR THE COMPANY</span><b>Dina Joshua Olayinka</b><p>Chief Executive Officer · Dina Technologies Ltd</p></div>
                 </div>
                 <div class="paper-footer"><span>DINA TECHNOLOGIES LTD</span><span>PRIVATE &amp; CONFIDENTIAL</span></div>
               </div>
@@ -132,7 +132,7 @@
                 </nav>
                 <section id="admin-tab-agreement" class="admin-tab-page" role="tabpanel">
                   <div class="panel-heading"><div><span class="step-number">02</span><h2>CEO signature</h2></div><span id="admin-step-status" class="step-status">AWAITING MANAGER</span></div>
-                  <p class="muted small">This is the second signature. It confirms the company’s approval and completes the agreement.</p>
+                  <p class="muted small">Sign as Dina Joshua Olayinka, Chief Executive Officer. This confirms the company’s approval and completes the agreement.</p>
                   <div id="admin-notice" class="admin-notice"><span class="notice-dot"></span><span id="admin-notice-text">The manager’s signed agreement will appear here.</span></div>
                   <div class="manager-details-card"><span>MANAGER</span><b id="admin-manager-name">Manager</b><p id="admin-manager-details">Details appear after the manager submits.</p></div>
                   <div class="signature-label"><label for="owner-signature">CEO signature</label><button type="button" class="clear-signature" data-clear="owner-signature">Clear</button></div>
@@ -152,11 +152,11 @@
                 </section>
                 <section id="admin-tab-visitors" class="admin-tab-page" role="tabpanel" hidden>
                   <div class="panel-heading"><div><span class="step-number">V</span><h2>Visitor activity</h2></div><button id="refresh-visitors" class="clear-signature" type="button">Refresh</button></div>
-                  <p class="small muted">Counts include only visitors who accepted the privacy notice. Exact phone names and IP addresses are not collected.</p>
+                  <p class="small muted">Visits are counted automatically as anonymous hourly totals. Only broad browser/device categories are retained; no visitor IDs, IP addresses, or exact phone names are stored.</p>
                   <div class="visitor-stat-grid">
-                    <div class="visitor-stat"><span>UNIQUE BROWSERS</span><b id="visitor-unique-count">—</b></div>
-                    <div class="visitor-stat"><span>NEW IN 24 HOURS</span><b id="visitor-new-count">—</b></div>
+                    <div class="visitor-stat"><span>VISITS IN LAST 24H</span><b id="visitor-24h-count">—</b></div>
                     <div class="visitor-stat"><span>TOTAL VISITS</span><b id="visitor-total-count">—</b></div>
+                    <div class="visitor-stat"><span>DEVICE CATEGORIES</span><b id="visitor-device-count">—</b></div>
                   </div>
                   <p class="field-label">BROWSER / DEVICE TYPES</p>
                   <div id="visitor-breakdown" class="visitor-list"></div>
@@ -180,10 +180,6 @@
         </div>
       </section>
     </main>
-    <aside id="analytics-consent" class="analytics-consent" hidden role="dialog" aria-labelledby="analytics-consent-title">
-      <div><h2 id="analytics-consent-title">Anonymous visit statistics</h2><p>With your permission, we count visits and broad browser/device type (such as Samsung Internet on Android). We do not collect IP addresses or exact phone names.</p></div>
-      <div class="analytics-actions"><button id="analytics-decline" class="button button-light" type="button">No thanks</button><button id="analytics-accept" class="button button-dark" type="button">Allow anonymous stats</button></div>
-    </aside>
     <p id="toast" class="toast" role="status" aria-live="polite"></p>
   </body>
 </html>

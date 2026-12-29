@@ -50,7 +50,15 @@ test("serves the password-gated agreement landing page", async () => {
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-security-policy"), /frame-ancestors 'none'/);
   assert.match(response.headers.get("content-security-policy"), /media-src 'self' https:\/\/videos\.pexels\.com/);
-  assert.match(await response.text(), /Manager Appointment Agreement/);
+  const html = await response.text();
+  assert.match(html, /Manager Appointment Agreement/);
+  assert.match(html, /Dina Joshua Olayinka/);
+  assert.doesNotMatch(html, /analytics-consent/);
+  const logo = await fetch(`${baseUrl}/dina-logo.svg`);
+  assert.equal(logo.headers.get("content-type"), "image/svg+xml; charset=utf-8");
+  const logoSvg = await logo.text();
+  assert.match(logoSvg, /DINA/);
+  assert.match(logoSvg, /TECHNOLOGIES LTD/);
 
   const stylesheet = await fetch(`${baseUrl}/styles.css`);
   assert.equal(stylesheet.headers.get("cache-control"), "no-store");
@@ -174,23 +182,15 @@ test("requires the correct role before signature operations", async () => {
   assert.match((await missingConfig.json()).error, /DATABASE_URL/);
 });
 
-test("protects visitor analytics and manager password administration", async () => {
-  const noConsent = await fetch(`${baseUrl}/api/visitor`, {
+test("records anonymous visit totals without consent or visitor cookies", async () => {
+  const anonymousVisit = await fetch(`${baseUrl}/api/visitor`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ consent: false }),
+    body: JSON.stringify({}),
   });
-  assert.equal(noConsent.status, 400);
-  assert.match((await noConsent.json()).error, /require consent/);
-
-  const consented = await fetch(`${baseUrl}/api/visitor`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "user-agent": "SamsungBrowser/25.0 Android" },
-    body: JSON.stringify({ consent: true }),
-  });
-  assert.equal(consented.status, 503);
-  assert.match((await consented.json()).error, /temporarily unavailable/);
-  assert.equal(consented.headers.get("set-cookie"), null);
+  assert.equal(anonymousVisit.status, 503);
+  assert.match((await anonymousVisit.json()).error, /temporarily unavailable/);
+  assert.equal(anonymousVisit.headers.get("set-cookie"), null);
 
   const unauthorizedStats = await fetch(`${baseUrl}/api/admin/visitors`);
   assert.equal(unauthorizedStats.status, 401);

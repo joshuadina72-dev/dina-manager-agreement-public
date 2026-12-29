@@ -23,7 +23,6 @@ const ambientVideos = [
   "https://videos.pexels.com/video-files/3129957/3129957-hd_1920_1080_25fps.mp4",
 ];
 const videoLayers = document.querySelectorAll(".ambient-video");
-const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const today = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "long", year: "numeric" }).format(new Date());
 let currentRole = null;
 let agreement = null;
@@ -165,10 +164,8 @@ document.querySelectorAll("[data-theme-toggle]").forEach((button) => {
   });
 });
 changeAmbientScene();
-if (!reducedMotion) {
-  window.ambientSceneTimer = setInterval(changeAmbientScene, 18000);
-  changeAmbientVideo();
-}
+window.ambientSceneTimer = setInterval(changeAmbientScene, 18000);
+changeAmbientVideo();
 
 function updateMaintenanceControls() {
   $("#maintenance-state").textContent = `Maintenance mode is ${maintenanceMode ? "on" : "off"}`;
@@ -224,16 +221,16 @@ async function loadVisitorAnalytics() {
   errorNotice.textContent = "";
   try {
     const stats = await api("/api/admin/visitors");
-    $("#visitor-unique-count").textContent = Number(stats.unique_visitors).toLocaleString();
-    $("#visitor-new-count").textContent = Number(stats.new_visitors_24h).toLocaleString();
+    $("#visitor-24h-count").textContent = Number(stats.visits_24h).toLocaleString();
     $("#visitor-total-count").textContent = Number(stats.total_visits).toLocaleString();
+    $("#visitor-device-count").textContent = Number(stats.device_categories).toLocaleString();
 
     const breakdown = $("#visitor-breakdown");
     breakdown.replaceChildren();
     if (stats.by_device.length === 0) {
       const empty = document.createElement("p");
       empty.className = "small muted";
-      empty.textContent = "No consented visitor data yet.";
+      empty.textContent = "No visits counted yet.";
       breakdown.append(empty);
     } else {
       stats.by_device.forEach((item) => {
@@ -242,7 +239,7 @@ async function loadVisitorAnalytics() {
         const label = document.createElement("span");
         label.textContent = `${item.device_type} · ${item.browser_name}`;
         const count = document.createElement("b");
-        count.textContent = `${item.unique_visitors} unique`;
+        count.textContent = `${item.visits} visits`;
         row.append(label, count);
         breakdown.append(row);
       });
@@ -253,7 +250,7 @@ async function loadVisitorAnalytics() {
     if (stats.recent.length === 0) {
       const empty = document.createElement("p");
       empty.className = "small muted";
-      empty.textContent = "No recent visitors.";
+      empty.textContent = "No recent visits.";
       recent.append(empty);
     } else {
       stats.recent.forEach((item) => {
@@ -262,7 +259,7 @@ async function loadVisitorAnalytics() {
         const label = document.createElement("span");
         label.textContent = `${item.device_type} · ${item.browser_name}`;
         const detail = document.createElement("small");
-        detail.textContent = `Last seen ${formatDate(item.last_seen_at)} · ${item.visit_count} visit${item.visit_count === 1 ? "" : "s"}`;
+        detail.textContent = `${item.visit_count} visit${item.visit_count === 1 ? "" : "s"} · ${formatDate(item.last_seen_at)}`;
         row.append(label, detail);
         recent.append(row);
       });
@@ -657,18 +654,28 @@ function escapeHtml(value) {
   })[character]);
 }
 
-function downloadAgreement() {
+async function downloadAgreement() {
   if (!agreement?.owner_signature) return;
+  let logoData;
+  try {
+    const response = await fetch("/dina-logo.svg");
+    if (!response.ok) throw new Error("Could not load the company logo.");
+    logoData = `data:image/svg+xml;base64,${btoa(await response.text())}`;
+  } catch (error) {
+    message(error.message, true);
+    return;
+  }
   const documentHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Dina Technologies — Manager Appointment Agreement</title><style>
     @page{size:A4;margin:20mm}body{font:12px/1.7 Arial,sans-serif;color:#26343b;max-width:720px;margin:35px auto}
-    header,footer{display:flex;justify-content:space-between;color:#65736d;font-size:10px;letter-spacing:2px}
+    header,footer{display:flex;align-items:center;justify-content:space-between;color:#65736d;font-size:10px;letter-spacing:2px}
+    .company-logo{display:block;width:210px;height:auto}
     h1{font:600 28px Georgia,serif;color:#172530;margin:12px 0 22px}h2{font-size:13px;margin:18px 0 4px}
     p{margin:5px 0}.watermark{position:fixed;top:42%;left:50%;transform:translate(-50%,-50%) rotate(-35deg);font-size:36px;letter-spacing:7px;font-weight:bold;color:#b398631c;white-space:nowrap;z-index:-1}
     .signatures{display:grid;grid-template-columns:1fr 1fr;gap:45px;margin-top:30px;border-top:1px solid #ddd;padding-top:18px}
     .signatures span{display:block;font-size:9px;letter-spacing:1px;color:#83908a}.signatures img{display:block;width:auto;height:auto;max-width:190px;max-height:65px;object-fit:contain;object-position:left}
     .signatures b{font-size:11px}.signatures p{font-size:10px;color:#596761}.confidential{margin-top:30px;border-top:1px solid #ddd;padding-top:8px;font-size:9px;letter-spacing:1px;color:#87928b}
   </style></head><body><div class="watermark">DINA TECHNOLOGIES LTD</div>
-    <header><b>DINA TECHNOLOGIES LTD</b><span>PRIVATE &amp; CONFIDENTIAL</span></header>
+    <header><img class="company-logo" src="${logoData}" alt="Dina Technologies Ltd"><span>PRIVATE &amp; CONFIDENTIAL</span></header>
     <p style="margin-top:34px;color:#a68b5d;font-size:10px;letter-spacing:2px">MANAGEMENT APPOINTMENT</p>
     <h1>Manager Appointment Agreement</h1>
     <p>This Manager Appointment Agreement (“Agreement”) is made on <b>${escapeHtml(formatAgreementDate(agreement.agreement_date))}</b> between Dina Technologies Ltd (the “Company”) and <b>${escapeHtml(agreement.manager_name)}</b> (the “Manager”).</p>
@@ -680,7 +687,7 @@ function downloadAgreement() {
     <h2>06 &nbsp; Governing law</h2><p>This Agreement is governed by the laws applicable in Lagos State, Nigeria. The parties submit to the courts with jurisdiction in Lagos State, subject to applicable Nigerian law.</p>
     <h2>07 &nbsp; Entire agreement and electronic signatures</h2><p>This document records the parties’ agreement on the matters stated here and may be signed electronically and in counterparts. Each party confirms that they have read and understood its terms and intend their electronic signature to authenticate this Agreement.</p>
     <div class="signatures"><div><span>MANAGER</span><img src="${agreement.manager_signature}" alt="Manager signature"><b>${escapeHtml(agreement.manager_name)}</b><p>${escapeHtml(agreement.manager_email)}<br>${escapeHtml(agreement.manager_phone)}<br>${escapeHtml(agreement.manager_address)}<br>Signed electronically · ${escapeHtml(formatDate(agreement.manager_signed_at))}</p></div>
-    <div><span>FOR THE COMPANY</span><img src="${agreement.owner_signature}" alt="CEO signature"><b>Chief Executive Officer</b><p>Dina Technologies Ltd<br>Signed electronically · ${escapeHtml(formatDate(agreement.owner_signed_at))}</p></div></div>
+    <div><span>FOR THE COMPANY</span><img src="${agreement.owner_signature}" alt="CEO signature"><b>Dina Joshua Olayinka</b><p>Chief Executive Officer · Dina Technologies Ltd<br>Signed electronically · ${escapeHtml(formatDate(agreement.owner_signed_at))}</p></div></div>
     <footer class="confidential"><span>DINA TECHNOLOGIES LTD</span><span>LAGOS, NIGERIA</span></footer>
   </body></html>`;
   const blob = new Blob([documentHtml], { type: "text/html;charset=utf-8" });
@@ -698,48 +705,15 @@ async function recordVisitorVisit() {
   try {
     await api("/api/visitor", {
       method: "POST",
-      body: JSON.stringify({ consent: true }),
+      body: "{}",
     });
   } catch (error) {
     message(error.message, true);
   }
 }
 
-function initializeVisitorConsent() {
-  let consent = null;
-  try {
-    consent = localStorage.getItem("dina-analytics-consent");
-  } catch {
-    message("This browser could not load your privacy preference.");
-  }
-  if (consent === "accepted") {
-    recordVisitorVisit();
-  } else if (consent !== "declined") {
-    $("#analytics-consent").hidden = false;
-  }
-}
-
-$("#analytics-accept").addEventListener("click", () => {
-  try {
-    localStorage.setItem("dina-analytics-consent", "accepted");
-  } catch {
-    message("Your consent applies for this visit, but this browser could not save the choice.");
-  }
-  $("#analytics-consent").hidden = true;
-  recordVisitorVisit();
-});
-
-$("#analytics-decline").addEventListener("click", () => {
-  try {
-    localStorage.setItem("dina-analytics-consent", "declined");
-  } catch {
-    message("Your choice applies for this visit, but this browser could not save it.");
-  }
-  $("#analytics-consent").hidden = true;
-});
-
 async function initialize() {
-  initializeVisitorConsent();
+  recordVisitorVisit();
   await refreshSiteStatus();
   try {
     const session = await api("/api/session");
