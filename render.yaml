@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: dina-manager-agreement
+    name: dinatechnologiesagreement
     runtime: node
     plan: free
     region: oregon

@@ -2,6 +2,8 @@ const $ = (selector) => document.querySelector(selector);
 const loginView = $("#login-view");
 const appView = $("#app-view");
 const toast = $("#toast");
+const managerPanel = $("#manager-panel");
+const adminPanel = $("#admin-panel");
 const today = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "long", year: "numeric" }).format(new Date());
 let currentRole = null;
 let agreement = null;
@@ -40,6 +42,14 @@ function formatAgreementDate(value) {
     ? new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
       .format(new Date(`${value}T12:00:00Z`))
     : today;
+}
+
+function setPasswordVisibility(visible) {
+  $("#password").type = visible ? "text" : "password";
+  $("#toggle-password").setAttribute("aria-label", visible ? "Hide password" : "Show password");
+  $("#toggle-password").setAttribute("aria-pressed", String(visible));
+  $(".eye-open").hidden = visible;
+  $(".eye-closed").hidden = !visible;
 }
 
 function signaturePad(canvas) {
@@ -134,8 +144,8 @@ function renderAgreement(record) {
   $("#paper-date").textContent = agreementDate;
   const managerSigned = Boolean(record?.manager_signature);
   const ownerSigned = Boolean(record?.owner_signature);
-  $("#manager-panel").hidden = currentRole !== "manager";
-  $("#admin-panel").hidden = currentRole !== "admin";
+  managerPanel.hidden = currentRole !== "manager";
+  adminPanel.hidden = currentRole !== "admin";
   $("#manager-submit").disabled = managerSigned;
   $("#manager-name").value = record?.manager_name || "";
   $("#manager-email").value = record?.manager_email || "";
@@ -174,6 +184,21 @@ function renderAgreement(record) {
   if (ownerSigned) addSignatureToPaper(record.owner_signature, 1);
 }
 
+document.querySelectorAll("[data-role-choice]").forEach((button) => {
+  button.addEventListener("click", () => {
+    $("#role").value = button.dataset.roleChoice;
+    document.querySelectorAll("[data-role-choice]").forEach((choice) => {
+      const selected = choice === button;
+      choice.classList.toggle("is-active", selected);
+      choice.setAttribute("aria-pressed", String(selected));
+    });
+  });
+});
+
+$("#toggle-password").addEventListener("click", () => {
+  setPasswordVisibility($("#password").type !== "text");
+});
+
 $("#manager-name").addEventListener("input", (event) => {
   const name = event.target.value.trim() || "Manager";
   $("#manager-name-copy").textContent = name;
@@ -199,6 +224,8 @@ async function loadAgreement() {
 
 async function showWorkspace(role) {
   currentRole = role;
+  managerPanel.hidden = role !== "manager";
+  adminPanel.hidden = role !== "admin";
   loginView.hidden = true;
   appView.hidden = false;
   $("#role-label").textContent = role === "admin" ? "CEO / Admin" : "Manager";
@@ -218,6 +245,7 @@ $("#login-form").addEventListener("submit", async (event) => {
       body: JSON.stringify({ role: $("#role").value, password: $("#password").value }),
     });
     $("#password").value = "";
+    setPasswordVisibility(false);
     await showWorkspace(result.role);
   } catch (error) {
     $("#login-error").textContent = error.message;
@@ -229,6 +257,8 @@ $("#logout").addEventListener("click", async () => {
   clearInterval(window.adminRefresh);
   currentRole = null;
   agreement = null;
+  $("#password").value = "";
+  setPasswordVisibility(false);
   appView.hidden = true;
   loginView.hidden = false;
 });
