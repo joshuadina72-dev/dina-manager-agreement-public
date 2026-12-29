@@ -1,12 +1,14 @@
 const $ = (selector) => document.querySelector(selector);
 const loginView = $("#login-view");
 const appView = $("#app-view");
+const maintenanceView = $("#maintenance-view");
 const toast = $("#toast");
 const managerPanel = $("#manager-panel");
 const adminPanel = $("#admin-panel");
 const today = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "long", year: "numeric" }).format(new Date());
 let currentRole = null;
 let agreement = null;
+let maintenanceMode = false;
 let toastTimer;
 
 $("#agreement-date").textContent = today;
@@ -20,6 +22,44 @@ function message(text, isError = false) {
   toast.classList.add("visible");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.remove("visible"), 3600);
+}
+
+function updateMaintenanceControls() {
+  $("#maintenance-state").textContent = `Maintenance mode is ${maintenanceMode ? "on" : "off"}`;
+  $("#maintenance-toggle").textContent = maintenanceMode ? "Turn site back on" : "Show maintenance page";
+}
+
+function showMaintenancePage() {
+  maintenanceView.hidden = false;
+  loginView.hidden = true;
+  appView.hidden = true;
+}
+
+async function refreshSiteStatus() {
+  try {
+    const status = await api("/api/status");
+    const wasEnabled = maintenanceMode;
+    maintenanceMode = status.maintenance_mode;
+    updateMaintenanceControls();
+    if (maintenanceMode && currentRole !== "admin") {
+      showMaintenancePage();
+    } else if (!maintenanceMode && maintenanceView.hidden === false) {
+      if (currentRole === "manager") await showWorkspace("manager");
+      else if (!currentRole) {
+        maintenanceView.hidden = true;
+        loginView.hidden = false;
+      }
+    } else if (wasEnabled && !maintenanceMode && currentRole === "manager") {
+      await showWorkspace("manager");
+    }
+  } catch (error) {
+    if (currentRole) {
+      $("#notice").hidden = false;
+      $("#notice").textContent = error.message;
+    } else {
+      $("#site-status-error").textContent = error.message;
+    }
+  }
 }
 
 async function api(path, options = {}) {
@@ -195,6 +235,37 @@ document.querySelectorAll("[data-role-choice]").forEach((button) => {
   });
 });
 
+$("#maintenance-admin-access").addEventListener("click", () => {
+  currentRole = null;
+  maintenanceView.hidden = true;
+  loginView.hidden = false;
+  $("#role").value = "admin";
+  document.querySelectorAll("[data-role-choice]").forEach((choice) => {
+    const selected = choice.dataset.roleChoice === "admin";
+    choice.classList.toggle("is-active", selected);
+    choice.setAttribute("aria-pressed", String(selected));
+  });
+  $("#password").focus();
+});
+
+$("#maintenance-toggle").addEventListener("click", async () => {
+  const button = $("#maintenance-toggle");
+  button.disabled = true;
+  try {
+    const status = await api("/api/maintenance", {
+      method: "POST",
+      body: JSON.stringify({ enabled: !maintenanceMode }),
+    });
+    maintenanceMode = status.maintenance_mode;
+    updateMaintenanceControls();
+    message(maintenanceMode ? "Maintenance page is now shown to visitors." : "The manager workspace is back online.");
+  } catch (error) {
+    message(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
 $("#toggle-password").addEventListener("click", () => {
   setPasswordVisibility($("#password").type !== "text");
 });
@@ -224,6 +295,7 @@ async function loadAgreement() {
 
 async function showWorkspace(role) {
   currentRole = role;
+  maintenanceView.hidden = true;
   managerPanel.hidden = role !== "manager";
   adminPanel.hidden = role !== "admin";
   loginView.hidden = true;
@@ -249,18 +321,31 @@ $("#login-form").addEventListener("submit", async (event) => {
     await showWorkspace(result.role);
   } catch (error) {
     $("#login-error").textContent = error.message;
+    if ($("#role").value === "manager" && error.message.includes("right back")) {
+      maintenanceMode = true;
+      showMaintenancePage();
+    }
   }
 });
 
 $("#logout").addEventListener("click", async () => {
-  await api("/api/logout", { method: "POST", body: "{}" });
+  try {
+    await api("/api/logout", { method: "POST", body: "{}" });
+  } catch (error) {
+    message(error.message, true);
+    return;
+  }
   clearInterval(window.adminRefresh);
+  clearInterval(window.siteStatusRefresh);
   currentRole = null;
   agreement = null;
   $("#password").value = "";
   setPasswordVisibility(false);
   appView.hidden = true;
   loginView.hidden = false;
+  maintenanceView.hidden = true;
+  await refreshSiteStatus();
+  window.siteStatusRefresh = setInterval(refreshSiteStatus, 20000);
 });
 
 $("#manager-form").addEventListener("submit", async (event) => {
@@ -351,6 +436,18 @@ function downloadAgreement() {
 $("#download-agreement").addEventListener("click", downloadAgreement);
 $("#print-agreement").addEventListener("click", () => window.print());
 
-api("/api/session").then((session) => {
-  if (session.role) return showWorkspace(session.role);
-}).catch(() => {});
+async function initialize() {
+  await refreshSiteStatus();
+  try {
+    const session = await api("/api/session");
+    if (session.role === "admin") await showWorkspace("admin");
+    else if (session.role === "manager" && !maintenanceMode) await showWorkspace("manager");
+    else if (maintenanceMode) showMaintenancePage();
+  } catch (error) {
+    $("#login-error").textContent = error.message;
+  }
+  window.siteStatusRefresh = setInterval(refreshSiteStatus, 20000);
+}
+
+updateMaintenanceControls();
+initialize();

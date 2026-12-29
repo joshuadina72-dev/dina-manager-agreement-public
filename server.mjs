@@ -120,14 +120,26 @@ async function initializeDatabase() {
       manager_signed_at TIMESTAMPTZ,
       owner_signature TEXT,
       owner_signed_at TIMESTAMPTZ,
+      maintenance_mode BOOLEAN NOT NULL DEFAULT false,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
+  `);
+  await db.query(`
+    ALTER TABLE manager_agreements
+    ADD COLUMN IF NOT EXISTS maintenance_mode BOOLEAN NOT NULL DEFAULT false
   `);
   await db.query(`
     INSERT INTO manager_agreements (id, manager_name, manager_email, manager_phone, manager_address)
     VALUES (1, '', '', '', '')
     ON CONFLICT (id) DO NOTHING
   `);
+}
+
+async function getMaintenanceMode() {
+  if (!db) throw Object.assign(new Error("DATABASE_URL is not configured"), { status: 503 });
+  const { rows } = await db.query("SELECT maintenance_mode FROM manager_agreements WHERE id = 1");
+  if (!rows[0]) throw new Error("Agreement record is not initialized.");
+  return rows[0].maintenance_mode;
 }
 
 function checkOrigin(req) {
@@ -176,8 +188,22 @@ async function handler(req, res) {
     const expected = body.role === "manager"
       ? process.env.MANAGER_PASSWORD
       : body.role === "admin" ? process.env.ADMIN_PASSWORD : null;
-    if (!expected || typeof body.password !== "string" || !safeEqual(body.password, expected)) {
+    if (body.role !== "manager" && body.role !== "admin") {
+      sendJson(res, 400, { error: "Choose Manager or CEO / Admin access." });
+      return;
+    }
+    if (!expected) {
+      sendJson(res, 503, {
+        error: `The ${body.role === "admin" ? "admin" : "manager"} password is not set on this Render service.`,
+      });
+      return;
+    }
+    if (typeof body.password !== "string" || !safeEqual(body.password, expected)) {
       sendJson(res, 401, { error: "Password not accepted." });
+      return;
+    }
+    if (body.role === "manager" && db && await getMaintenanceMode()) {
+      sendJson(res, 503, { error: "We’ll be right back while we make some changes." });
       return;
     }
     sendJson(res, 200, { role: body.role }, {
@@ -196,9 +222,22 @@ async function handler(req, res) {
     sendJson(res, 200, { role: session?.role || null });
     return;
   }
-  if (req.method === "GET" && url.pathname === "/api/agreement") {
-    if (!requireRole(req, res)) return;
+  if (req.method === "GET" && url.pathname === "/api/status") {
     try {
+      sendJson(res, 200, { maintenance_mode: await getMaintenanceMode() });
+    } catch {
+      sendJson(res, 503, { error: "Site status is temporarily unavailable." });
+    }
+    return;
+  }
+  if (req.method === "GET" && url.pathname === "/api/agreement") {
+    const session = requireRole(req, res);
+    if (!session) return;
+    try {
+      if (session.role === "manager" && await getMaintenanceMode()) {
+        sendJson(res, 503, { error: "We’ll be right back while we make some changes." });
+        return;
+      }
       const agreement = await getAgreement();
       if (!agreement) {
         sendJson(res, 503, { error: "Agreement record is not initialized." });
@@ -230,6 +269,10 @@ async function handler(req, res) {
       }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim())) {
         sendJson(res, 400, { error: "Enter a valid email address before signing." });
+        return;
+      }
+      if (await getMaintenanceMode()) {
+        sendJson(res, 503, { error: "We’ll be right back while we make some changes." });
         return;
       }
       if (!db) throw Object.assign(new Error("DATABASE_URL is not configured"), { status: 503 });
@@ -281,6 +324,31 @@ async function handler(req, res) {
       sendJson(res, 200, { ok: true, owner_signed_at: result.rows[0].owner_signed_at });
     } catch (error) {
       sendJson(res, error.status || 500, { error: error.status ? error.message : "Could not save the CEO signature." });
+    }
+    return;
+  }
+  if (req.method === "POST" && url.pathname === "/api/maintenance") {
+    if (!requireRole(req, res, "admin")) return;
+    try {
+      const body = await readJson(req);
+      if (typeof body.enabled !== "boolean") {
+        sendJson(res, 400, { error: "Choose whether maintenance mode should be on or off." });
+        return;
+      }
+      if (!db) throw Object.assign(new Error("DATABASE_URL is not configured"), { status: 503 });
+      const result = await db.query(`
+        UPDATE manager_agreements
+        SET maintenance_mode = $1, updated_at = NOW()
+        WHERE id = 1
+        RETURNING maintenance_mode
+      `, [body.enabled]);
+      if (!result.rowCount) {
+        sendJson(res, 503, { error: "Agreement record is not initialized." });
+        return;
+      }
+      sendJson(res, 200, { maintenance_mode: result.rows[0].maintenance_mode });
+    } catch (error) {
+      sendJson(res, error.status || 500, { error: error.status ? error.message : "Could not update maintenance mode." });
     }
     return;
   }

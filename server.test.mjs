@@ -70,6 +70,81 @@ test("rejects incorrect passwords and issues a protected role cookie", async () 
   assert.match(accepted.headers.get("set-cookie"), /SameSite=Strict/);
 });
 
+test("explains when the manager password is missing from service configuration", async (t) => {
+  const socket = createServer();
+  await new Promise((resolve) => socket.listen(0, "127.0.0.1", resolve));
+  const { port } = socket.address();
+  await new Promise((resolve) => socket.close(resolve));
+  const server = spawn(process.execPath, ["server.mjs"], {
+    cwd: new URL(".", import.meta.url),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      SESSION_SECRET: "test-only-session-secret-which-is-long-enough",
+      MANAGER_PASSWORD: "",
+      ADMIN_PASSWORD: "test-admin-password",
+      NODE_ENV: "test",
+      DATABASE_URL: "",
+    },
+    stdio: "ignore",
+  });
+  t.after(() => server.kill());
+  const url = `http://127.0.0.1:${port}`;
+  let ready = false;
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    try {
+      if ((await fetch(url)).ok) {
+        ready = true;
+        break;
+      }
+    } catch {
+      await delay(50);
+    }
+  }
+  assert.equal(ready, true, "server should start without the manager password");
+
+  const response = await fetch(`${url}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ role: "manager", password: "anything" }),
+  });
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /manager password is not set/);
+});
+
+test("maintenance status is explicit and only admins can change it", async () => {
+  const status = await fetch(`${baseUrl}/api/status`);
+  assert.equal(status.status, 503);
+  assert.match((await status.json()).error, /Site status is temporarily unavailable/);
+
+  const managerLogin = await fetch(`${baseUrl}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ role: "manager", password: "test-manager-password" }),
+  });
+  const managerCookie = managerLogin.headers.get("set-cookie").split(";")[0];
+  const forbidden = await fetch(`${baseUrl}/api/maintenance`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: managerCookie },
+    body: JSON.stringify({ enabled: true }),
+  });
+  assert.equal(forbidden.status, 403);
+
+  const adminLogin = await fetch(`${baseUrl}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ role: "admin", password: "test-admin-password" }),
+  });
+  const adminCookie = adminLogin.headers.get("set-cookie").split(";")[0];
+  const unavailable = await fetch(`${baseUrl}/api/maintenance`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: adminCookie },
+    body: JSON.stringify({ enabled: true }),
+  });
+  assert.equal(unavailable.status, 503);
+  assert.match((await unavailable.json()).error, /DATABASE_URL/);
+});
+
 test("requires the correct role before signature operations", async () => {
   const response = await fetch(`${baseUrl}/api/login`, {
     method: "POST",

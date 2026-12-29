@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS manager_agreements (
   manager_signed_at TIMESTAMPTZ,
   owner_signature TEXT,
   owner_signed_at TIMESTAMPTZ,
+  maintenance_mode BOOLEAN NOT NULL DEFAULT false,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

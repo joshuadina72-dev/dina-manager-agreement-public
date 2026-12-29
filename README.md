@@ -17,4 +17,6 @@ The agreement date is set when the app first creates its database record. It inc
 
 The GitHub repository includes a Render Blueprint (`render.yaml`) that creates and connects a free Render PostgreSQL database automatically. In Render, create a new Blueprint from `joshuadina72-dev/dina-manager-agreement-public`, then provide `MANAGER_PASSWORD` and `ADMIN_PASSWORD` when prompted. Render generates `SESSION_SECRET`; the app initializes the database table on first startup. The web service may spin down while idle, and the free database is temporary and must not be used as the only copy of important signed records.
 
+If login reports that a password is not configured, add `MANAGER_PASSWORD` and `ADMIN_PASSWORD` under the Environment settings for the active Render web service; environment variables set on a different service are not shared. The CEO/Admin dashboard includes a maintenance switch. Its state is stored in PostgreSQL, blocks manager access and signing while enabled, and leaves CEO/Admin access available to turn it off.
+
 This is a practical agreement template, not legal advice. Have a Nigerian legal professional review it before relying on it as an executed contract.

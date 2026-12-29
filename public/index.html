@@ -11,6 +11,15 @@
   </head>
   <body>
     <main class="shell">
+      <section id="maintenance-view" class="maintenance-view" hidden role="status" aria-live="polite">
+        <div class="maintenance-card">
+          <div class="brand-mark">D<span>.</span></div>
+          <p class="eyebrow">DINA TECHNOLOGIES LTD</p>
+          <h1>We’ll be right back.</h1>
+          <p>We’re making some changes to the agreement workspace. Please check back shortly.</p>
+          <button id="maintenance-admin-access" class="button button-dark" type="button">CEO / Admin access <span aria-hidden="true">↗</span></button>
+        </div>
+      </section>
       <section id="login-view" class="login-layout">
         <div class="login-brand">
           <div class="brand-mark">D<span>.</span></div>
@@ -43,6 +52,7 @@
           </div>
           <button class="button button-dark full" type="submit">Enter workspace <span aria-hidden="true">↗</span></button>
           <p id="login-error" class="error" aria-live="polite"></p>
+          <p id="site-status-error" class="error" aria-live="polite"></p>
           <p class="login-note">Access is private to the agreement parties.</p>
         </form>
       </section>
@@ -106,6 +116,11 @@
               </section>
               <section id="admin-panel" class="panel-section" hidden>
                 <div class="panel-heading"><div><span class="step-number">02</span><h2>Owner countersign</h2></div><span id="admin-step-status" class="step-status">AWAITING MANAGER</span></div>
+                <div class="maintenance-controls">
+                  <span id="maintenance-state" class="maintenance-state">Maintenance mode is off</span>
+                  <p class="small muted">Pause the manager workspace while changes are being made.</p>
+                  <button id="maintenance-toggle" class="button button-light full" type="button">Show maintenance page</button>
+                </div>
                 <div id="admin-notice" class="admin-notice"><span class="notice-dot"></span><span id="admin-notice-text">The manager’s signed agreement will appear here.</span></div>
                 <div class="manager-details-card"><span>MANAGER</span><b id="admin-manager-name">Manager</b><p id="admin-manager-details">Details appear after the manager submits.</p></div>
                 <div class="signature-label"><label for="owner-signature">CEO signature</label><button type="button" class="clear-signature" data-clear="owner-signature">Clear</button></div>
